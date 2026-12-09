@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Checador Electrónico | Profesionales Ópticos</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <meta name="theme-color" content="#0B1C3D" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      .print-only { display: block !important; }
+    }
+    .print-only { display: none; }
+    #qr-reader video { border-radius: 0.75rem; object-fit: cover; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Barra superior -->
+  <header id="app-header" class="hidden no-print bg-[#0B1C3D] text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="bg-white rounded-lg p-1 shadow-sm shrink-0">
+          <img src="logo.png" alt="Profesionales Ópticos" class="h-8 w-8 object-contain" onerror="this.style.display='none'" />
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight tracking-wide">PROFESIONALES ÓPTICOS</h1>
+          <p id="header-user-info" class="text-xs text-slate-300"></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-logout" class="bg-white/10 hover:bg-white/20 text-xs px-3 py-1.5 rounded-lg font-medium border border-white/20">
+          Cerrar sesión
+        </button>
+      </div>
+    </div>
+    <nav id="app-nav" class="bg-[#07132b] px-4 overflow-x-auto">
+      <div class="max-w-6xl mx-auto flex gap-1 py-1.5 text-xs sm:text-sm whitespace-nowrap" id="nav-buttons"></div>
+    </nav>
+  </header>
+
+  <!-- Alerta si falta configurar config.js -->
+  <div id="config-warning" class="hidden max-w-xl mx-auto mt-8 p-5 bg-amber-50 border border-amber-300 rounded-xl text-amber-900">
+    <h2 class="font-bold text-lg mb-1">Falta conectar Supabase</h2>
+    <p class="text-sm">Abre el archivo <code>config.js</code> y pega tu <strong>Project URL</strong> y tu <strong>anon public key</strong> de Supabase.</p>
+  </div>
+
+  <!-- Pantalla de Login -->
+  <main id="view-login" class="hidden max-w-md mx-auto px-4 py-10">
+    <div class="bg-white rounded-2xl shadow-lg border border-slate-200 p-6">
+      <div class="text-center mb-6">
+        <img src="logo.png" alt="Profesionales Ópticos" class="h-36 mx-auto object-contain mb-2" onerror="this.style.display='none'" />
+        <p class="text-xs uppercase tracking-widest text-slate-500 font-medium">Registro Electrónico de Jornada (LFT 2027)</p>
+      </div>
+
+      <form id="form-login" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-1 text-[#0B1C3D]">Correo de acceso</label>
+          <input type="email" id="login-email" required placeholder="ejemplo@opticos.com"
+            class="w-full px-3 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#0B1C3D] outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1 text-[#0B1C3D]">Contraseña o PIN (mín. 6 caracteres)</label>
+          <input type="password" id="login-password" required minlength="6" placeholder="••••••"
+            class="w-full px-3 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#0B1C3D] outline-none" />
+        </div>
+        <div id="login-error" class="hidden text-xs text-red-600 bg-red-50 p-2.5 rounded-lg"></div>
+        <button type="submit" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-semibold py-2.5 rounded-xl transition">
+          Ingresar
+        </button>
+      </form>
+
+      <!-- Registro inicial solo primera vez para el Dueño -->
+      <div class="mt-6 pt-4 border-t border-slate-200">
+        <button type="button" id="toggle-bootstrap" class="text-xs text-[#0B1C3D] font-medium hover:underline w-full text-center">
+          ¿Eres el Dueño y es el primer acceso al sistema? Regístrate aquí (solo 1ª vez)
+        </button>
+        <form id="form-bootstrap" class="hidden mt-4 space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <p class="text-xs text-slate-600">Crea la cuenta principal de <strong>Dueño</strong>. Una vez creada, esta opción se desactivará automáticamente.</p>
+          <input type="text" id="boot-name" required placeholder="Nombre completo del Dueño"
+            class="w-full px-3 py-2 text-sm border rounded-lg" />
+          <input type="email" id="boot-email" required placeholder="Correo del Dueño"
+            class="w-full px-3 py-2 text-sm border rounded-lg" />
+          <input type="password" id="boot-pass" required minlength="6" placeholder="Contraseña (mín. 6 dígitos)"
+            class="w-full px-3 py-2 text-sm border rounded-lg" />
+          <div id="boot-error" class="hidden text-xs text-red-600"></div>
+          <button type="submit" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white text-sm font-semibold py-2 rounded-lg">
+            Crear cuenta de Dueño
+          </button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal obligatorio de Acuerdo LFT + Aviso de Privacidad -->
+  <section id="view-legal" class="hidden max-w-2xl mx-auto px-4 py-6">
+    <div class="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 space-y-4">
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+        <img src="logo.png" alt="Logo" class="h-12 w-12 object-contain shrink-0" onerror="this.style.display='none'" />
+        <div>
+          <h2 class="text-lg font-bold text-[#0B1C3D]">Acuerdo de Registro Electrónico y Aviso de Privacidad</h2>
+          <p class="text-xs text-slate-600">Requisito previo conforme al Art. 132 fracción XXXIV de la LFT y LFPDPPP</p>
+        </div>
+      </div>
+
+      <div class="h-64 overflow-y-auto border border-slate-200 rounded-xl p-4 text-xs sm:text-sm text-slate-700 space-y-3 bg-slate-50">
+        <h3 class="font-bold text-[#0B1C3D]">1. ACUERDO DE USO DEL CHECADOR ELECTRÓNICO (ART. 132 FR. XXXIV LFT)</h3>
+        <p>Por medio del presente documento, la persona trabajadora y <strong>Profesionales Ópticos</strong> acuerdan formalmente utilizar esta aplicación web electrónica como medio oficial para el registro individual de inicio y finalización de cada jornada laboral, así como las salidas y regresos de su tiempo de alimentación.</p>
+        <p><strong>Horario base de referencia:</strong> Lunes a viernes de 09:30 a 18:30 horas y sábados de 10:00 a 14:00 horas, con 60 minutos de comida variable. La hora exacta registrada será determinada exclusivamente por el servidor del sistema mediante código QR dinámico en sucursal y fotografía de validación.</p>
+        <p>Ambas partes reconocen que los registros generados son inalterables, trazables y conservarán validez probatoria plena conforme a la Ley Federal del Trabajo vigente. En caso de olvido o incidencia técnica, la persona trabajadora deberá reportarlo desde el apartado de incidencias del mismo sistema.</p>
+
+        <h3 class="font-bold text-[#0B1C3D] pt-2">2. AVISO DE PRIVACIDAD SIMPLIFICADO (FOTOGRAFÍA DE VALIDACIÓN)</h3>
+        <p><strong>Profesionales Ópticos</strong> informa que la fotografía rápida (selfie) capturada en cada registro se recaba únicamente con la finalidad de acreditar la identidad de la persona trabajadora en el centro de trabajo y evitar registros por terceros. No se realiza perfilamiento biométrico automatizado ni se comparten las imágenes con terceros ajenos a la relación laboral o requerimientos de la autoridad laboral (STPS). Las imágenes se resguardan en almacenamiento privado con acceso restringido al titular y administración.</p>
+      </div>
+
+      <label class="flex items-start gap-2 text-sm cursor-pointer">
+        <input type="checkbox" id="chk-acuerdo" class="mt-1 w-4 h-4 accent-[#0B1C3D]" />
+        <span>He leído y <strong>acuerdo</strong> utilizar este sistema electrónico de registro de jornada conforme al Art. 132 fr. XXXIV de la LFT.</span>
+      </label>
+
+      <label class="flex items-start gap-2 text-sm cursor-pointer">
+        <input type="checkbox" id="chk-privacidad" class="mt-1 w-4 h-4 accent-[#0B1C3D]" />
+        <span>Otorgo mi consentimiento expreso al <strong>Aviso de Privacidad</strong> para la captura de mi fotografía de validación al checar.</span>
+      </label>
+
+      <div>
+        <div class="flex justify-between items-center mb-1">
+          <label class="text-sm font-medium text-[#0B1C3D]">Firma autógrafa digital (dibuja con tu dedo o mouse):</label>
+          <button type="button" id="btn-clear-sig" class="text-xs text-[#0B1C3D] underline">Limpiar firma</button>
+        </div>
+        <canvas id="sig-canvas" class="w-full h-36 border-2 border-dashed border-slate-300 rounded-xl bg-white touch-none cursor-crosshair"></canvas>
+      </div>
+
+      <div id="legal-error" class="hidden text-xs text-red-600 bg-red-50 p-2 rounded-lg"></div>
+      <button id="btn-save-legal" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-semibold py-3 rounded-xl">
+        Firmar y Activar mi Checador
+      </button>
+    </div>
+  </section>
+
+  <!-- Contenido principal autenticado -->
+  <main id="app-content" class="hidden max-w-6xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- PESTAÑA: CHECAR -->
+    <section id="tab-checar" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-[#0B1C3D]">Registrar Asistencia</h2>
+            <p class="text-xs text-slate-500">Escanea el QR de la pantalla en la óptica y tómate una selfie rápida.</p>
+          </div>
+          <div class="text-right">
+            <div id="live-clock-emp" class="text-xl font-mono font-bold text-[#0B1C3D]">--:--:--</div>
+            <div id="live-date-emp" class="text-xs text-slate-500"></div>
+          </div>
+        </div>
+
+        <div id="checar-step-select" class="grid grid-cols-2 gap-3">
+          <button data-evento="ENTRADA_JORNADA" class="btn-evento p-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm text-sm sm:text-base">
+            1. Entrada Jornada
+          </button>
+          <button data-evento="SALIDA_COMIDA" class="btn-evento p-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-sm text-sm sm:text-base">
+            2. Salida a Comer
+          </button>
+          <button data-evento="REGRESO_COMIDA" class="btn-evento p-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold shadow-sm text-sm sm:text-base">
+            3. Regreso Comida
+          </button>
+          <button data-evento="SALIDA_JORNADA" class="btn-evento p-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-sm text-sm sm:text-base">
+            4. Salida Final
+          </button>
+        </div>
+
+        <div id="checar-step-qr" class="hidden space-y-4">
+          <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
+            <span class="text-sm font-semibold text-[#0B1C3D]">Evento: <span id="lbl-evento-qr"></span></span>
+            <button id="btn-cancel-checar-1" class="text-xs text-slate-600 underline">Cancelar</button>
+          </div>
+          <p class="text-sm text-center font-medium">Apunta la cámara trasera al <strong>Código QR de la pantalla</strong></p>
+          <div id="qr-reader" class="max-w-sm mx-auto rounded-xl overflow-hidden bg-black"></div>
+          <div id="qr-error" class="hidden text-xs text-red-600 text-center"></div>
+        </div>
+
+        <div id="checar-step-selfie" class="hidden space-y-4">
+          <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
+            <span class="text-sm font-semibold text-[#0B1C3D]">QR Verificado ✓ — Falta tu Selfie</span>
+            <button id="btn-cancel-checar-2" class="text-xs text-slate-600 underline">Cancelar</button>
+          </div>
+          <div class="max-w-sm mx-auto space-y-3 text-center">
+            <video id="selfie-video" playsinline autoplay muted class="w-full rounded-xl bg-black aspect-square object-cover scale-x-[-1]"></video>
+            <button id="btn-take-selfie" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-bold py-3 rounded-xl shadow">
+              Tomar Foto y Registrar Checada
+            </button>
+            <div id="selfie-fallback-box" class="hidden space-y-2">
+              <p class="text-xs text-amber-700">Si tu navegador no abrió la cámara frontal en vivo, usa este botón:</p>
+              <input type="file" id="selfie-file-input" accept="image/*" capture="user" class="text-xs mx-auto block" />
+            </div>
+            <p id="checar-status" class="text-sm font-medium text-[#0B1C3D]"></p>
+          </div>
+        </div>
+
+        <div id="checar-receipt" class="hidden mt-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1 text-sm"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <h3 class="font-bold text-base mb-3 text-[#0B1C3D]">Mis registros recientes</h3>
+        <div id="emp-recent-list" class="space-y-2 text-sm"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <h3 class="font-bold text-base text-[#0B1C3D]">Solicitar Permiso o Reportar Olvido de Checada</h3>
+        <form id="form-emp-incidencia" class="grid sm:grid-cols-2 gap-3 text-sm">
+          <div>
+            <label class="block text-xs font-medium mb-1">Tipo</label>
+            <select id="emp-inc-tipo" class="w-full border rounded-lg p-2">
+              <option value="CORRECCION_OLVIDO">Olvidé checar / Corrección</option>
+              <option value="PERMISO_CON_GOCE">Permiso con goce</option>
+              <option value="PERMISO_SIN_GOCE">Permiso sin goce</option>
+              <option value="INCAPACIDAD">Incapacidad</option>
+              <option value="VACACIONES">Vacaciones</option>
+              <option value="OTRO">Otro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Fecha afectada</label>
+            <input type="date" id="emp-inc-fecha" required class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Evento (si fue olvido)</label>
+            <select id="emp-inc-evento" class="w-full border rounded-lg p-2">
+              <option value="">No aplica</option>
+              <option value="ENTRADA_JORNADA">Entrada Jornada</option>
+              <option value="SALIDA_COMIDA">Salida a Comer</option>
+              <option value="REGRESO_COMIDA">Regreso Comida</option>
+              <option value="SALIDA_JORNADA">Salida Final</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Hora real (si fue olvido)</label>
+            <input type="time" id="emp-inc-hora" class="w-full border rounded-lg p-2" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium mb-1">Motivo detallado</label>
+            <input type="text" id="emp-inc-motivo" required placeholder="Ej. Se fue la luz / Cita médica..." class="w-full border rounded-lg p-2" />
+          </div>
+          <div class="sm:col-span-2">
+            <button type="submit" class="bg-[#0B1C3D] hover:bg-[#142c5c] text-white px-4 py-2 rounded-lg font-medium">
+              Enviar Solicitud
+            </button>
+            <span id="emp-inc-msg" class="ml-3 text-xs text-emerald-700"></span>
+          </div>
+        </form>
+        <div id="emp-inc-list" class="space-y-2 text-xs pt-2 border-t"></div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA: PANTALLA QR DE SUCURSAL -->
+    <section id="tab-pantalla-qr" class="tab-panel hidden">
+      <div class="bg-white rounded-3xl shadow-lg border border-slate-200 p-8 text-center max-w-lg mx-auto space-y-5">
+        <div>
+          <img src="logo.png" alt="Profesionales Ópticos" class="h-24 mx-auto object-contain mb-2" onerror="this.style.display='none'" />
+          <span class="inline-block bg-[#0B1C3D] text-white text-xs font-bold px-3 py-1 rounded-full tracking-wider">PANTALLA DE SUCURSAL</span>
+          <p class="text-sm text-slate-500 mt-2">Escanea este código desde tu celular para registrar tu jornada</p>
+        </div>
+        <div id="sucursal-clock" class="text-4xl font-mono font-bold text-[#0B1C3D]">--:--:--</div>
+        <div class="flex justify-center">
+          <div id="qr-display" class="p-4 bg-white border-4 border-[#0B1C3D] rounded-2xl inline-block shadow-inner"></div>
+        </div>
+        <div class="space-y-1">
+          <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+            <div id="qr-progress" class="bg-[#0B1C3D] h-2.5 transition-all duration-1000" style="width:100%"></div>
+          </div>
+          <p class="text-xs text-slate-500">Este código cambia automáticamente en <span id="qr-countdown">25</span>s</p>
+        </div>
+        <div id="qr-screen-error" class="hidden text-xs text-red-600"></div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA: REPORTES Y CONTROL DIARIO -->
+    <section id="tab-reportes" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4 no-print">
+        <div class="flex flex-wrap justify-between items-center gap-3">
+          <h2 class="text-lg font-bold text-[#0B1C3D]">Control de Jornada y Reportes LFT 2027</h2>
+          <div class="flex gap-2">
+            <button id="btn-export-csv" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm px-3 py-2 rounded-lg font-medium">
+              Descargar CSV (Excel)
+            </button>
+            <button id="btn-print-stps" class="bg-[#0B1C3D] hover:bg-[#142c5c] text-white text-xs sm:text-sm px-3 py-2 rounded-lg font-medium">
+              Imprimir / PDF STPS
+            </button>
+          </div>
+        </div>
+
+        <div class="grid sm:grid-cols-4 gap-3 text-sm">
+          <div>
+            <label class="block text-xs font-medium mb-1">Desde</label>
+            <input type="date" id="rep-desde" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Hasta</label>
+            <input type="date" id="rep-hasta" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Empleado</label>
+            <select id="rep-empleado" class="w-full border rounded-lg p-2">
+              <option value="ALL">Todos</option>
+            </select>
+          </div>
+          <div class="flex items-end">
+            <button id="btn-generar-reporte" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white py-2 rounded-lg font-semibold">
+              Consultar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="print-only border-b-2 border-[#0B1C3D] pb-3 mb-4">
+        <div class="flex items-center gap-4">
+          <img src="logo.png" alt="Logo" class="h-16 object-contain" onerror="this.style.display='none'" />
+          <div>
+            <h1 class="text-xl font-bold text-[#0B1C3D]">PROFESIONALES ÓPTICOS — REGISTRO ELECTRÓNICO DE JORNADA LABORAL</h1>
+            <p class="text-xs">Documento emitido conforme al Art. 132 fracción XXXIV y Art. 804 de la Ley Federal del Trabajo.</p>
+            <p id="print-meta" class="text-xs mt-1 font-medium"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 overflow-x-auto">
+        <h3 class="font-bold text-base mb-3 text-[#0B1C3D]">Resumen de Horas Semanales (Límite 2027: <span id="lbl-max-horas">46</span> hrs/semana)</h3>
+        <table class="w-full text-left text-xs sm:text-sm border-collapse">
+          <thead>
+            <tr class="border-b bg-slate-50 text-slate-600">
+              <th class="p-2">Semana</th>
+              <th class="p-2">Empleado</th>
+              <th class="p-2">Días trabajados</th>
+              <th class="p-2">Horas Ordinarias</th>
+              <th class="p-2">Horas Excedentes / Extra</th>
+              <th class="p-2">Total Computado</th>
+            </tr>
+          </thead>
+          <tbody id="rep-semanal-body"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 overflow-x-auto">
+        <h3 class="font-bold text-base mb-3 text-[#0B1C3D]">Bitácora Diaria Inviolable (Inicio, Comida, Fin y Correcciones)</h3>
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="border-b bg-slate-50 text-slate-600">
+              <th class="p-2">Fecha</th>
+              <th class="p-2">Empleado</th>
+              <th class="p-2">Entrada</th>
+              <th class="p-2">Salida Comer</th>
+              <th class="p-2">Regreso Comer</th>
+              <th class="p-2">Salida Final</th>
+              <th class="p-2">Horas Día</th>
+              <th class="p-2">Observaciones / Trazabilidad</th>
+              <th class="p-2 no-print">Evidencia</th>
+            </tr>
+          </thead>
+          <tbody id="rep-diario-body"></tbody>
+        </table>
+      </div>
+
+      <div id="modal-evidencia" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+          <div class="flex justify-between items-center">
+            <h4 class="font-bold text-[#0B1C3D]">Evidencia de Checadas (Selfies y Hash SHA-256)</h4>
+            <button id="btn-close-evidencia" class="text-sm bg-slate-200 px-3 py-1 rounded-lg">Cerrar</button>
+          </div>
+          <div id="evidencia-content" class="space-y-4"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA: INCIDENCIAS Y CORRECCIONES -->
+    <section id="tab-incidencias" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <h2 class="text-lg font-bold text-[#0B1C3D]">Registrar Corrección o Incidencia Autorizada</h2>
+        <p class="text-xs text-slate-500">Los registros originales nunca se borran. Cualquier ajuste queda auditado con fecha, motivo y responsable.</p>
+        <form id="form-admin-incidencia" class="grid sm:grid-cols-3 gap-3 text-sm">
+          <div>
+            <label class="block text-xs font-medium mb-1">Empleado</label>
+            <select id="adm-inc-emp" required class="w-full border rounded-lg p-2"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Fecha afectada</label>
+            <input type="date" id="adm-inc-fecha" required class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Tipo</label>
+            <select id="adm-inc-tipo" class="w-full border rounded-lg p-2">
+              <option value="CORRECCION_OLVIDO">Corrección por olvido</option>
+              <option value="RETARDO_JUSTIFICADO">Retardo justificado</option>
+              <option value="PERMISO_CON_GOCE">Permiso con goce</option>
+              <option value="PERMISO_SIN_GOCE">Permiso sin goce</option>
+              <option value="INCAPACIDAD">Incapacidad</option>
+              <option value="VACACIONES">Vacaciones</option>
+              <option value="FALTA">Falta injustificada</option>
+              <option value="OTRO">Otro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Evento a corregir (opcional)</label>
+            <select id="adm-inc-evento" class="w-full border rounded-lg p-2">
+              <option value="">No aplica</option>
+              <option value="ENTRADA_JORNADA">Entrada Jornada</option>
+              <option value="SALIDA_COMIDA">Salida a Comer</option>
+              <option value="REGRESO_COMIDA">Regreso Comida</option>
+              <option value="SALIDA_JORNADA">Salida Final</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Hora asignada (opcional)</label>
+            <input type="time" id="adm-inc-hora" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Motivo</label>
+            <input type="text" id="adm-inc-motivo" required placeholder="Ej. Autorizado por encargado" class="w-full border rounded-lg p-2" />
+          </div>
+          <div class="sm:col-span-3">
+            <button type="submit" class="bg-[#0B1C3D] hover:bg-[#142c5c] text-white px-4 py-2 rounded-lg font-medium">
+              Guardar Registro Auditado
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <h3 class="font-bold text-base mb-3 text-[#0B1C3D]">Solicitudes e Historial de Incidencias</h3>
+        <div id="adm-inc-list" class="space-y-2 text-sm"></div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA: EMPLEADOS Y ACUERDOS LEGALES -->
+    <section id="tab-empleados" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <h2 class="text-lg font-bold text-[#0B1C3D]">Dar de Alta Colaborador</h2>
+        <form id="form-new-emp" class="grid sm:grid-cols-2 gap-3 text-sm">
+          <input type="text" id="new-emp-name" required placeholder="Nombre completo" class="border rounded-lg p-2" />
+          <input type="text" id="new-emp-puesto" placeholder="Puesto (ej. Optometrista / Asesor)" class="border rounded-lg p-2" />
+          <input type="email" id="new-emp-email" required placeholder="Correo de acceso (ej. ana@opticos.com)" class="border rounded-lg p-2" />
+          <input type="password" id="new-emp-pass" required minlength="6" placeholder="PIN o contraseña (mín. 6 dígitos)" class="border rounded-lg p-2" />
+          <select id="new-emp-rol" class="border rounded-lg p-2">
+            <option value="empleado">Empleado</option>
+            <option value="encargado">Encargado (puede abrir QR y autorizar incidencias)</option>
+            <option value="dueno">Dueño</option>
+          </select>
+          <button type="submit" class="bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-semibold rounded-lg p-2">
+            Crear Usuario
+          </button>
+        </form>
+        <p id="new-emp-msg" class="text-xs"></p>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <h3 class="font-bold text-base mb-3 text-[#0B1C3D]">Plantilla y Acuerdos Legales Firmados (Art. 132 fr. XXXIV)</h3>
+        <div id="lista-empleados" class="space-y-2 text-sm"></div>
+      </div>
+
+      <div id="modal-acuerdo" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
+          <div class="flex justify-between items-center no-print">
+            <h4 class="font-bold text-[#0B1C3D]">Comprobante de Acuerdo Firmado</h4>
+            <div class="flex gap-2">
+              <button onclick="window.print()" class="text-xs bg-[#0B1C3D] text-white px-3 py-1 rounded-lg">Imprimir</button>
+              <button id="btn-close-acuerdo" class="text-xs bg-slate-200 px-3 py-1 rounded-lg">Cerrar</button>
+            </div>
+          </div>
+          <div id="acuerdo-detalle" class="text-sm space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA: CONFIGURACIÓN LFT -->
+    <section id="tab-config" class="tab-panel hidden">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 max-w-2xl space-y-4">
+        <h2 class="text-lg font-bold text-[#0B1C3D]">Parámetros de Jornada Laboral — Profesionales Ópticos</h2>
+        <form id="form-config" class="grid sm:grid-cols-2 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-medium mb-1">Jornada máxima semanal (LFT 2027 = 46)</label>
+            <input type="number" step="0.5" id="cfg-max-horas" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Tolerancia retardo (minutos)</label>
+            <input type="number" id="cfg-tolerancia" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Lunes a Viernes — Entrada</label>
+            <input type="time" id="cfg-lv-ini" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Lunes a Viernes — Salida</label>
+            <input type="time" id="cfg-lv-fin" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Sábado — Entrada</label>
+            <input type="time" id="cfg-sab-ini" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Sábado — Salida</label>
+            <input type="time" id="cfg-sab-fin" class="w-full border rounded-lg p-2" />
+          </div>
+          <div class="sm:col-span-2 flex items-center gap-2 bg-slate-50 p-3 rounded-xl border">
+            <input type="checkbox" id="cfg-comida-cuenta" class="w-4 h-4 accent-[#0B1C3D]" />
+            <label for="cfg-comida-cuenta" class="text-sm">La hora de comida <strong>SÍ cuenta</strong> dentro de la jornada (no se descuenta de las horas trabajadas)</label>
+          </div>
+          <div class="sm:col-span-2">
+            <button type="submit" class="bg-[#0B1C3D] hover:bg-[#142c5c] text-white px-5 py-2.5 rounded-xl font-semibold">
+              Guardar Configuración
+            </button>
+            <span id="cfg-msg" class="ml-3 text-xs text-emerald-700"></span>
+          </div>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
