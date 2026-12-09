@@ -17,6 +17,10 @@
   let pendingEvento = null;
   let pendingQrToken = null;
   let lastReportRows = [];
+  let lastDetailedRegs = [];
+  let lastApprovedIncs = [];
+  let lastNameMap = {};
+  let selfiesLoadedInTable = false;
 
   const EVENT_LABELS = {
     ENTRADA_JORNADA: "Entrada Jornada",
@@ -42,7 +46,6 @@
     timeZone: "America/Mexico_City", dateStyle: "short", timeStyle: "medium"
   }).format(new Date(iso));
 
-  // Relojes en vivo
   setInterval(() => {
     const now = new Date();
     const t = new Intl.DateTimeFormat("es-MX", { timeZone: "America/Mexico_City", timeStyle: "medium", hour12: false }).format(now);
@@ -93,7 +96,6 @@
     await loadUserWorkspace();
   });
 
-  // Registro inicial del Dueño (solo primera vez)
   document.getElementById("toggle-bootstrap").addEventListener("click", () => {
     document.getElementById("form-bootstrap").classList.toggle("hidden");
   });
@@ -563,7 +565,7 @@
   }
 
   // =========================================================
-  // REPORTES LFT 2027 Y EXPORTACIÓN STPS
+  // REPORTES LFT 2027, HISTORIAL DETALLADO Y EXPORTACIÓN
   // =========================================================
   async function initReportesPanel() {
     const today = hoyISO();
@@ -602,9 +604,11 @@
   }
 
   async function generarReporte() {
+    selfiesLoadedInTable = false;
     const desde = document.getElementById("rep-desde").value;
     const hasta = document.getElementById("rep-hasta").value;
     const empFilter = document.getElementById("rep-empleado").value;
+    document.getElementById("rep-print-status").classList.add("hidden");
 
     document.getElementById("print-meta").textContent =
       `Periodo: ${desde} al ${hasta} | Generado el: ${fmtFechaHoraMX(new Date().toISOString())}`;
@@ -623,8 +627,11 @@
     ]);
 
     const nameMap = Object.fromEntries((perfiles || []).map((p) => [p.id, p.nombre_completo]));
-    const grouped = {};
+    lastNameMap = nameMap;
+    lastDetailedRegs = regs || [];
+    lastApprovedIncs = incs || [];
 
+    const grouped = {};
     const ensureDay = (empId, fecha) => {
       const k = `${empId}|${fecha}`;
       if (!grouped[k]) {
@@ -636,14 +643,14 @@
       return grouped[k];
     };
 
-    (regs || []).forEach((r) => {
+    lastDetailedRegs.forEach((r) => {
       const g = ensureDay(r.empleado_id, r.fecha_local);
       g.origRegs.push(r);
       const hm = fmtHoraMX(r.fecha_hora_servidor).slice(0, 5);
       if (!g.eventos[r.tipo_evento]) g.eventos[r.tipo_evento] = { hora: hm, fuente: "Original" };
     });
 
-    (incs || []).forEach((i) => {
+    lastApprovedIncs.forEach((i) => {
       const g = ensureDay(i.empleado_id, i.fecha_afectada);
       if (i.tipo === "CORRECCION_OLVIDO" && i.evento_corregido && i.hora_manual) {
         g.eventos[i.evento_corregido] = { hora: i.hora_manual.slice(0, 5), fuente: "Corrección" };
@@ -737,7 +744,67 @@
         </tr>
       `;
     }).join("") || `<tr><td colspan="6" class="p-4 text-center text-slate-400">Sin datos semanales.</td></tr>`;
+
+    // Render Historial Detallado Individual
+    const detBody = document.getElementById("rep-detallado-body");
+    detBody.innerHTML = lastDetailedRegs.map((r) => `
+      <tr class="border-b hover:bg-slate-50">
+        <td class="p-2 font-mono">#${r.id}</td>
+        <td class="p-2 font-mono">${r.fecha_local}</td>
+        <td class="p-2 font-mono font-bold text-[#0B1C3D]">${fmtHoraMX(r.fecha_hora_servidor)}</td>
+        <td class="p-2 font-medium">${esc(nameMap[r.empleado_id] || "Usuario")}</td>
+        <td class="p-2">${esc(EVENT_LABELS[r.tipo_evento] || r.tipo_evento)}</td>
+        <td class="p-2 text-[10px] text-slate-500 max-w-[160px] break-words">${esc(r.dispositivo_info || "—")}</td>
+        <td class="p-2 font-mono text-[10px] text-slate-600 max-w-[190px] break-all">${esc(r.hash_integridad)}</td>
+        <td class="p-2" id="selfie-cell-${r.id}">
+          <span class="text-[10px] text-slate-400">Sin cargar</span>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="8" class="p-4 text-center text-slate-400">Sin checadas individuales en este periodo.</td></tr>`;
   }
+
+  async function cargarSelfiesEnTablaDetallada() {
+    if (!lastDetailedRegs.length || selfiesLoadedInTable) return;
+    const statusEl = document.getElementById("rep-print-status");
+    statusEl.textContent = "Descargando selfies seguras desde el servidor...";
+    statusEl.classList.remove("hidden");
+
+    const paths = lastDetailedRegs.map((r) => r.foto_path).filter(Boolean);
+    if (paths.length) {
+      const { data: signedList, error } = await sb.storage.from("selfies").createSignedUrls(paths, 300);
+      if (error) {
+        statusEl.textContent = "Error al cargar selfies: " + error.message;
+        return;
+      }
+      const urlMap = {};
+      (signedList || []).forEach((item) => {
+        if (item.signedUrl) urlMap[item.path] = item.signedUrl;
+      });
+      lastDetailedRegs.forEach((r) => {
+        const cell = document.getElementById(`selfie-cell-${r.id}`);
+        if (cell && urlMap[r.foto_path]) {
+          cell.innerHTML = `<img src="${urlMap[r.foto_path]}" alt="Selfie #${r.id}" class="w-16 h-16 object-cover rounded-lg border" />`;
+        }
+      });
+      const imgs = Array.from(document.querySelectorAll("#rep-detallado-body img"));
+      await Promise.all(imgs.map((img) => {
+        if (img.complete) return Promise.resolve();
+        return new Promise((res) => { img.onload = res; img.onerror = res; });
+      }));
+    }
+    selfiesLoadedInTable = true;
+    statusEl.classList.add("hidden");
+  }
+
+  document.getElementById("btn-cargar-selfies-tabla").addEventListener("click", cargarSelfiesEnTablaDetallada);
+
+  document.getElementById("btn-print-con-selfies").addEventListener("click", async () => {
+    if (!lastDetailedRegs.length && !lastReportRows.length) return alert("Primero consulta un periodo con registros.");
+    await cargarSelfiesEnTablaDetallada();
+    setTimeout(() => window.print(), 150);
+  });
+
+  document.getElementById("btn-print-stps").addEventListener("click", () => window.print());
 
   async function showEvidenciaModal(origRegs) {
     const box = document.getElementById("evidencia-content");
@@ -764,8 +831,6 @@
     document.getElementById("modal-evidencia").classList.add("hidden");
   });
 
-  document.getElementById("btn-print-stps").addEventListener("click", () => window.print());
-
   document.getElementById("btn-export-csv").addEventListener("click", () => {
     if (!lastReportRows.length) return alert("No hay datos para exportar.");
     const headers = ["Fecha", "Empleado", "Entrada", "Salida Comida", "Regreso Comida", "Salida Final", "Horas Dia", "Observaciones"];
@@ -776,7 +841,49 @@
     const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `Profesionales_Opticos_Jornada_${hoyISO()}.csv`;
+    a.download = `Profesionales_Opticos_Resumen_${hoyISO()}.csv`;
+    a.click();
+  });
+
+  document.getElementById("btn-export-csv-detallado").addEventListener("click", () => {
+    if (!lastDetailedRegs.length && !lastApprovedIncs.length) return alert("No hay checadas individuales para exportar.");
+    const headers = [
+      "Tipo Registro", "ID", "Fecha", "Hora Exacta Servidor", "Empleado",
+      "Evento", "Dispositivo", "Archivo Selfie", "Hash Anterior", "Hash Integridad SHA-256", "Motivo/Nota"
+    ];
+    const regLines = lastDetailedRegs.map((r) => [
+      "CHECADA_ORIGINAL",
+      r.id,
+      r.fecha_local,
+      fmtHoraMX(r.fecha_hora_servidor),
+      lastNameMap[r.empleado_id] || "Usuario",
+      EVENT_LABELS[r.tipo_evento] || r.tipo_evento,
+      r.dispositivo_info || "",
+      r.foto_path || "",
+      r.hash_anterior || "",
+      r.hash_integridad || "",
+      ""
+    ]);
+    const incLines = lastApprovedIncs.map((i) => [
+      "INCIDENCIA_APROBADA",
+      `INC-${i.id}`,
+      i.fecha_afectada,
+      i.hora_manual || "",
+      lastNameMap[i.empleado_id] || "Usuario",
+      i.evento_corregido ? (EVENT_LABELS[i.evento_corregido] || i.evento_corregido) : i.tipo,
+      "Autorizacion Administrativa",
+      "",
+      "",
+      "",
+      `${i.tipo}: ${i.motivo}`
+    ]);
+    const allLines = [headers].concat(regLines, incLines).map((row) =>
+      row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")
+    );
+    const blob = new Blob(["\uFEFF" + allLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Profesionales_Opticos_Historial_Detallado_${hoyISO()}.csv`;
     a.click();
   });
 
