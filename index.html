@@ -24,7 +24,6 @@
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen">
 
-  <!-- Barra superior -->
   <header id="app-header" class="hidden no-print bg-[#0B1C3D] text-white shadow-md sticky top-0 z-30">
     <div class="max-w-6xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3">
@@ -47,13 +46,12 @@
     </nav>
   </header>
 
-  <!-- Alerta si falta configurar config.js -->
   <div id="config-warning" class="hidden max-w-xl mx-auto mt-8 p-5 bg-amber-50 border border-amber-300 rounded-xl text-amber-900">
     <h2 class="font-bold text-lg mb-1">Falta conectar Supabase</h2>
     <p class="text-sm">Abre el archivo <code>config.js</code> y pega tu <strong>Project URL</strong> y tu <strong>anon public key</strong> de Supabase.</p>
   </div>
 
-  <!-- Pantalla de Login -->
+  <!-- Login -->
   <main id="view-login" class="hidden max-w-md mx-auto px-4 py-10">
     <div class="bg-white rounded-2xl shadow-lg border border-slate-200 p-6">
       <div class="text-center mb-6">
@@ -99,25 +97,25 @@
     </div>
   </main>
 
-  <!-- Modal obligatorio de Acuerdo LFT + Aviso de Privacidad -->
+  <!-- Acuerdo LFT + Aviso de Privacidad (incluye Selfie y GPS puntual) -->
   <section id="view-legal" class="hidden max-w-2xl mx-auto px-4 py-6">
     <div class="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 space-y-4">
       <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3">
         <img src="logo.png" alt="Logo" class="h-12 w-12 object-contain shrink-0" onerror="this.style.display='none'" />
         <div>
           <h2 class="text-lg font-bold text-[#0B1C3D]">Acuerdo de Registro Electrónico y Aviso de Privacidad</h2>
-          <p class="text-xs text-slate-600">Requisito previo conforme al Art. 132 fracción XXXIV de la LFT y LFPDPPP</p>
+          <p class="text-xs text-slate-600">Versión v1.1-2027 (incluye validación por fotografía y cercanía GPS al establecimiento)</p>
         </div>
       </div>
 
       <div class="h-64 overflow-y-auto border border-slate-200 rounded-xl p-4 text-xs sm:text-sm text-slate-700 space-y-3 bg-slate-50">
         <h3 class="font-bold text-[#0B1C3D]">1. ACUERDO DE USO DEL CHECADOR ELECTRÓNICO (ART. 132 FR. XXXIV LFT)</h3>
-        <p>Por medio del presente documento, la persona trabajadora y <strong>Profesionales Ópticos</strong> acuerdan formalmente utilizar esta aplicación web electrónica como medio oficial para el registro individual de inicio y finalización de cada jornada laboral, así como las salidas y regresos de su tiempo de alimentación.</p>
-        <p><strong>Horario base de referencia:</strong> Lunes a viernes de 09:30 a 18:30 horas y sábados de 10:00 a 14:00 horas, con 60 minutos de comida variable. La hora exacta registrada será determinada exclusivamente por el servidor del sistema mediante código QR dinámico en sucursal y fotografía de validación.</p>
-        <p>Ambas partes reconocen que los registros generados son inalterables, trazables y conservarán validez probatoria plena conforme a la Ley Federal del Trabajo vigente. En caso de olvido o incidencia técnica, la persona trabajadora deberá reportarlo desde el apartado de incidencias del mismo sistema.</p>
+        <p>Por medio del presente documento, la persona trabajadora y <strong>Profesionales Ópticos</strong> (con domicilio en Av. Cuauhtémoc 53, Local 5, Plaza Los Amates, Col. Amatitlán, Cuernavaca, Morelos, CP 62410) acuerdan formalmente utilizar esta aplicación web electrónica como medio oficial para el registro individual de inicio y finalización de cada jornada laboral, así como las salidas y regresos de su tiempo de alimentación.</p>
+        <p><strong>Horario base de referencia:</strong> Lunes a viernes de 09:30 a 18:30 horas y sábados de 10:00 a 14:00 horas, con 60 minutos de comida variable. La hora exacta registrada será determinada exclusivamente por el servidor del sistema mediante fotografía de validación y cercanía máxima de 200 metros al establecimiento (y/o código QR dinámico en sucursal).</p>
+        <p>Ambas partes reconocen que los registros generados son inalterables, trazables y conservarán validez probatoria plena conforme a la Ley Federal del Trabajo vigente.</p>
 
-        <h3 class="font-bold text-[#0B1C3D] pt-2">2. AVISO DE PRIVACIDAD SIMPLIFICADO (FOTOGRAFÍA DE VALIDACIÓN)</h3>
-        <p><strong>Profesionales Ópticos</strong> informa que la fotografía rápida (selfie) capturada en cada registro se recaba únicamente con la finalidad de acreditar la identidad de la persona trabajadora en el centro de trabajo y evitar registros por terceros. No se realiza perfilamiento biométrico automatizado ni se comparten las imágenes con terceros ajenos a la relación laboral o requerimientos de la autoridad laboral (STPS). Las imágenes se resguardan en almacenamiento privado con acceso restringido al titular y administración.</p>
+        <h3 class="font-bold text-[#0B1C3D] pt-2">2. AVISO DE PRIVACIDAD SIMPLIFICADO (FOTOGRAFÍA Y GEOLOCALIZACIÓN PUNTUAL)</h3>
+        <p><strong>Profesionales Ópticos</strong> informa que la fotografía rápida (selfie) y la ubicación GPS recabadas únicamente en el instante exacto de cada checada tienen como única finalidad acreditar la identidad y presencia física de la persona trabajadora en un radio máximo de 200 metros del centro de trabajo. No se realiza rastreo GPS continuo fuera del momento de registro ni perfilamiento biométrico automatizado, ni se comparten datos con terceros ajenos a la relación laboral o requerimientos de la autoridad laboral (STPS).</p>
       </div>
 
       <label class="flex items-start gap-2 text-sm cursor-pointer">
@@ -127,7 +125,7 @@
 
       <label class="flex items-start gap-2 text-sm cursor-pointer">
         <input type="checkbox" id="chk-privacidad" class="mt-1 w-4 h-4 accent-[#0B1C3D]" />
-        <span>Otorgo mi consentimiento expreso al <strong>Aviso de Privacidad</strong> para la captura de mi fotografía de validación al checar.</span>
+        <span>Otorgo mi consentimiento expreso al <strong>Aviso de Privacidad</strong> para la captura de mi fotografía y ubicación GPS puntual al checar.</span>
       </label>
 
       <div>
@@ -145,7 +143,7 @@
     </div>
   </section>
 
-  <!-- Contenido principal autenticado -->
+  <!-- Contenido principal -->
   <main id="app-content" class="hidden max-w-6xl mx-auto px-4 py-6 space-y-6">
 
     <!-- PESTAÑA: CHECAR -->
@@ -154,7 +152,7 @@
         <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
           <div>
             <h2 class="text-lg font-bold text-[#0B1C3D]">Registrar Asistencia</h2>
-            <p class="text-xs text-slate-500">Escanea el QR de la pantalla en la óptica y tómate una selfie rápida.</p>
+            <p class="text-xs text-slate-500">Toma tu selfie dentro de 200 m de la óptica (puedes registrar directo con GPS o escanear el QR después).</p>
           </div>
           <div class="text-right">
             <div id="live-clock-emp" class="text-xl font-mono font-bold text-[#0B1C3D]">--:--:--</div>
@@ -162,6 +160,7 @@
           </div>
         </div>
 
+        <!-- Selección de evento -->
         <div id="checar-step-select" class="grid grid-cols-2 gap-3">
           <button data-evento="ENTRADA_JORNADA" class="btn-evento p-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm text-sm sm:text-base">
             1. Entrada Jornada
@@ -177,32 +176,50 @@
           </button>
         </div>
 
+        <!-- PASO 1: SELFIE + GPS -->
+        <div id="checar-step-selfie" class="hidden space-y-4">
+          <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
+            <span class="text-sm font-semibold text-[#0B1C3D]">Evento: <span id="lbl-evento-selfie"></span></span>
+            <button id="btn-cancel-checar-1" class="text-xs text-slate-600 underline">Cancelar</button>
+          </div>
+
+          <div class="max-w-sm mx-auto space-y-3 text-center">
+            <div id="gps-status-banner" class="p-2.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-700">
+              📡 Obteniendo ubicación GPS...
+            </div>
+            <button type="button" id="btn-refresh-gps" class="text-xs text-[#0B1C3D] underline">
+              Actualizar ubicación GPS
+            </button>
+
+            <video id="selfie-video" playsinline autoplay muted class="w-full rounded-xl bg-black aspect-square object-cover scale-x-[-1]"></video>
+
+            <div id="selfie-fallback-box" class="hidden space-y-2 bg-amber-50 p-3 rounded-xl border border-amber-200">
+              <p class="text-xs text-amber-800">Si tu navegador no abrió la cámara en vivo, selecciona o toma la foto aquí:</p>
+              <input type="file" id="selfie-file-input" accept="image/*" capture="user" class="text-xs mx-auto block" />
+              <p id="fallback-photo-ready" class="hidden text-xs text-emerald-700 font-bold">Foto lista ✓ Ahora elige una opción abajo:</p>
+            </div>
+
+            <button id="btn-take-selfie-gps" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-bold py-3 rounded-xl shadow">
+              Tomar Foto y Registrar Ahora (GPS ≤ 200m)
+            </button>
+
+            <button id="btn-take-selfie-then-qr" class="w-full bg-slate-100 hover:bg-slate-200 text-[#0B1C3D] border border-slate-300 font-semibold py-2.5 rounded-xl text-sm">
+              Tomar Foto y Luego Escanear QR
+            </button>
+
+            <p id="checar-status" class="text-sm font-medium text-[#0B1C3D]"></p>
+          </div>
+        </div>
+
+        <!-- PASO 2 (OPCIONAL): ESCANEAR QR CON LA FOTO YA TOMADA -->
         <div id="checar-step-qr" class="hidden space-y-4">
           <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
-            <span class="text-sm font-semibold text-[#0B1C3D]">Evento: <span id="lbl-evento-qr"></span></span>
-            <button id="btn-cancel-checar-1" class="text-xs text-slate-600 underline">Cancelar</button>
+            <span class="text-sm font-semibold text-[#0B1C3D]">Foto lista ✓ — Escanea el QR de la óptica</span>
+            <button id="btn-cancel-checar-2" class="text-xs text-slate-600 underline">Cancelar</button>
           </div>
           <p class="text-sm text-center font-medium">Apunta la cámara trasera al <strong>Código QR de la pantalla</strong></p>
           <div id="qr-reader" class="max-w-sm mx-auto rounded-xl overflow-hidden bg-black"></div>
           <div id="qr-error" class="hidden text-xs text-red-600 text-center"></div>
-        </div>
-
-        <div id="checar-step-selfie" class="hidden space-y-4">
-          <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
-            <span class="text-sm font-semibold text-[#0B1C3D]">QR Verificado ✓ — Falta tu Selfie</span>
-            <button id="btn-cancel-checar-2" class="text-xs text-slate-600 underline">Cancelar</button>
-          </div>
-          <div class="max-w-sm mx-auto space-y-3 text-center">
-            <video id="selfie-video" playsinline autoplay muted class="w-full rounded-xl bg-black aspect-square object-cover scale-x-[-1]"></video>
-            <button id="btn-take-selfie" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-bold py-3 rounded-xl shadow">
-              Tomar Foto y Registrar Checada
-            </button>
-            <div id="selfie-fallback-box" class="hidden space-y-2">
-              <p class="text-xs text-amber-700">Si tu navegador no abrió la cámara frontal en vivo, usa este botón:</p>
-              <input type="file" id="selfie-file-input" accept="image/*" capture="user" class="text-xs mx-auto block" />
-            </div>
-            <p id="checar-status" class="text-sm font-medium text-[#0B1C3D]"></p>
-          </div>
         </div>
 
         <div id="checar-receipt" class="hidden mt-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1 text-sm"></div>
@@ -282,7 +299,7 @@
       </div>
     </section>
 
-    <!-- PESTAÑA: REPORTES Y CONTROL DIARIO -->
+    <!-- PESTAÑA: REPORTES LFT -->
     <section id="tab-reportes" class="tab-panel hidden space-y-6">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4 no-print">
         <div class="flex flex-wrap justify-between items-center gap-3">
@@ -332,7 +349,7 @@
           <img src="logo.png" alt="Logo" class="h-16 object-contain" onerror="this.style.display='none'" />
           <div>
             <h1 class="text-xl font-bold text-[#0B1C3D]">PROFESIONALES ÓPTICOS — REGISTRO ELECTRÓNICO DE JORNADA LABORAL</h1>
-            <p class="text-xs">Documento emitido conforme al Art. 132 fracción XXXIV y Art. 804 de la Ley Federal del Trabajo.</p>
+            <p class="text-xs">Av. Cuauhtémoc 53, Local 5, Plaza Los Amates, Col. Amatitlán, Cuernavaca, Mor. | Art. 132 fr. XXXIV y Art. 804 LFT.</p>
             <p id="print-meta" class="text-xs mt-1 font-medium"></p>
           </div>
         </div>
@@ -375,7 +392,6 @@
         </table>
       </div>
 
-      <!-- Historial Detallado Individual -->
       <div id="rep-detallado-card" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 overflow-x-auto">
         <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
           <h3 class="font-bold text-base text-[#0B1C3D]">Historial Detallado de Checadas Individuales (Auditoría Completa)</h3>
@@ -391,6 +407,7 @@
               <th class="p-2">Hora Exacta</th>
               <th class="p-2">Empleado</th>
               <th class="p-2">Evento</th>
+              <th class="p-2">Validación / GPS</th>
               <th class="p-2">Dispositivo</th>
               <th class="p-2">Hash Integridad (SHA-256)</th>
               <th class="p-2">Selfie</th>
@@ -403,7 +420,7 @@
       <div id="modal-evidencia" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 no-print">
         <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
           <div class="flex justify-between items-center">
-            <h4 class="font-bold text-[#0B1C3D]">Evidencia de Checadas (Selfies y Hash SHA-256)</h4>
+            <h4 class="font-bold text-[#0B1C3D]">Evidencia de Checadas (Selfies, GPS y Hash SHA-256)</h4>
             <button id="btn-close-evidencia" class="text-sm bg-slate-200 px-3 py-1 rounded-lg">Cerrar</button>
           </div>
           <div id="evidencia-content" class="space-y-4"></div>
@@ -411,7 +428,7 @@
       </div>
     </section>
 
-    <!-- PESTAÑA: INCIDENCIAS Y CORRECCIONES -->
+    <!-- PESTAÑA: INCIDENCIAS -->
     <section id="tab-incidencias" class="tab-panel hidden space-y-6">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
         <h2 class="text-lg font-bold text-[#0B1C3D]">Registrar Corrección o Incidencia Autorizada</h2>
@@ -470,7 +487,7 @@
       </div>
     </section>
 
-    <!-- PESTAÑA: EMPLEADOS Y ACUERDOS LEGALES -->
+    <!-- PESTAÑA: EMPLEADOS -->
     <section id="tab-empleados" class="tab-panel hidden space-y-6">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
         <h2 class="text-lg font-bold text-[#0B1C3D]">Dar de Alta Colaborador</h2>
@@ -510,10 +527,10 @@
       </div>
     </section>
 
-    <!-- PESTAÑA: CONFIGURACIÓN LFT -->
+    <!-- PESTAÑA: CONFIGURACIÓN -->
     <section id="tab-config" class="tab-panel hidden">
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 max-w-2xl space-y-4">
-        <h2 class="text-lg font-bold text-[#0B1C3D]">Parámetros de Jornada Laboral — Profesionales Ópticos</h2>
+        <h2 class="text-lg font-bold text-[#0B1C3D]">Parámetros de Jornada y Ubicación — Profesionales Ópticos</h2>
         <form id="form-config" class="grid sm:grid-cols-2 gap-4 text-sm">
           <div>
             <label class="block text-xs font-medium mb-1">Jornada máxima semanal (LFT 2027 = 46)</label>
@@ -541,8 +558,36 @@
           </div>
           <div class="sm:col-span-2 flex items-center gap-2 bg-slate-50 p-3 rounded-xl border">
             <input type="checkbox" id="cfg-comida-cuenta" class="w-4 h-4 accent-[#0B1C3D]" />
-            <label for="cfg-comida-cuenta" class="text-sm">La hora de comida <strong>SÍ cuenta</strong> dentro de la jornada (no se descuenta de las horas trabajadas)</label>
+            <label for="cfg-comida-cuenta" class="text-sm">La hora de comida <strong>SÍ cuenta</strong> dentro de la jornada</label>
           </div>
+
+          <div class="sm:col-span-2 pt-3 border-t space-y-3">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+              <h3 class="font-bold text-[#0B1C3D]">Geocerca GPS (Av. Cuauhtémoc 53, Plaza Los Amates)</h3>
+              <button type="button" id="btn-usar-mi-ubicacion" class="text-xs bg-slate-100 hover:bg-slate-200 border px-2.5 py-1 rounded-lg">
+                📍 Calibrar con mi GPS actual
+              </button>
+            </div>
+            <div class="grid sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-medium mb-1">Latitud</label>
+                <input type="number" step="0.0000001" id="cfg-lat" class="w-full border rounded-lg p-2 font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium mb-1">Longitud</label>
+                <input type="number" step="0.0000001" id="cfg-lng" class="w-full border rounded-lg p-2 font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium mb-1">Radio máximo (metros)</label>
+                <input type="number" id="cfg-radio" class="w-full border rounded-lg p-2" />
+              </div>
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 p-3 rounded-xl border">
+              <input type="checkbox" id="cfg-permitir-gps" class="w-4 h-4 accent-[#0B1C3D]" />
+              <label for="cfg-permitir-gps" class="text-sm">Permitir checar con <strong>Foto + GPS dentro del radio</strong> sin requerir QR antes</label>
+            </div>
+          </div>
+
           <div class="sm:col-span-2">
             <button type="submit" class="bg-[#0B1C3D] hover:bg-[#142c5c] text-white px-5 py-2.5 rounded-xl font-semibold">
               Guardar Configuración
