@@ -17,7 +17,7 @@
   let pendingEvento = null;
   let pendingQrToken = null;
   let pendingPhotoBlob = null;
-  let currentGps = null; // { lat, lng, accuracy, distancia }
+  let currentGps = null;
   let lastReportRows = [];
   let lastDetailedRegs = [];
   let lastApprovedIncs = [];
@@ -37,6 +37,12 @@
 
   const hoyISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
 
+  const haceDiasISO = (dias) => {
+    const d = new Date();
+    d.setDate(d.getDate() - dias);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(d);
+  };
+
   const fmtHoraMX = (iso) => {
     if (!iso) return "";
     return new Intl.DateTimeFormat("es-MX", {
@@ -55,6 +61,29 @@
     const dLon = rad(lon2 - lon1);
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
     return R * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  async function getSignedUrlsMap(paths) {
+    const map = {};
+    const unique = [...new Set((paths || []).filter(Boolean))];
+    for (let i = 0; i < unique.length; i += 50) {
+      const chunk = unique.slice(i, i + 50);
+      const { data } = await sb.storage.from("selfies").createSignedUrls(chunk, 300);
+      (data || []).forEach((item) => {
+        if (item.signedUrl) map[item.path] = item.signedUrl;
+      });
+    }
+    return map;
+  }
+
+  async function descargarSelfie(fotoPath, nombreArchivo) {
+    const { data, error } = await sb.storage.from("selfies").download(fotoPath);
+    if (error) return alert("No se pudo descargar la foto: " + error.message);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(data);
+    a.download = nombreArchivo;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
   setInterval(() => {
@@ -283,7 +312,10 @@
     const rolLabel = { dueno: "Dueño", encargado: "Encargado", empleado: "Empleado" }[currentPerfil.rol];
     document.getElementById("header-user-info").textContent = `${currentPerfil.nombre_completo} (${rolLabel})`;
 
-    const tabs = [{ id: "tab-checar", label: "Checar" }];
+    const tabs = [
+      { id: "tab-checar", label: "Checar" },
+      { id: "tab-historial", label: "Historial" }
+    ];
     if (["dueno", "encargado"].includes(currentPerfil.rol)) {
       tabs.push({ id: "tab-pantalla-qr", label: "Pantalla QR" });
       tabs.push({ id: "tab-reportes", label: "Reportes LFT" });
@@ -335,6 +367,7 @@
     });
 
     if (tabId === "tab-checar") loadEmpleadoPanel();
+    if (tabId === "tab-historial") initHistorialTab();
     if (tabId === "tab-pantalla-qr") startQrScreen();
     if (tabId === "tab-reportes") initReportesPanel();
     if (tabId === "tab-incidencias") loadAdminIncidencias();
@@ -474,7 +507,6 @@
     img.src = URL.createObjectURL(file);
   });
 
-  // OPCIÓN A: Registrar directo con Foto + GPS (<= 200m), sin esperar al QR
   document.getElementById("btn-take-selfie-gps").addEventListener("click", async () => {
     const status = document.getElementById("checar-status");
     const blob = await captureCurrentPhotoBlob();
@@ -487,7 +519,6 @@
     await submitChecadaWithBlob(blob, null);
   });
 
-  // OPCIÓN B: Tomar Foto primero y luego escanear QR
   document.getElementById("btn-take-selfie-then-qr").addEventListener("click", async () => {
     const status = document.getElementById("checar-status");
     const blob = await captureCurrentPhotoBlob();
@@ -627,6 +658,95 @@
     e.target.reset();
     loadEmpleadoPanel();
   });
+
+  // =========================================================
+  // NUEVA PESTAÑA: HISTORIAL VISIBLE CON SELFIES Y DESCARGA
+  // =========================================================
+  async function initHistorialTab() {
+    if (!document.getElementById("hist-desde").value) {
+      document.getElementById("hist-desde").value = haceDiasISO(7);
+      document.getElementById("hist-hasta").value = hoyISO();
+    }
+    const isAdmin = ["dueno", "encargado"].includes(currentPerfil.rol);
+    const wrap = document.getElementById("hist-emp-wrap");
+    if (isAdmin) {
+      wrap.classList.remove("hidden");
+      const { data: emps } = await sb.from("perfiles").select("id, nombre_completo").order("nombre_completo");
+      document.getElementById("hist-emp").innerHTML = `<option value="ALL">Todos</option>` +
+        (emps || []).map((e) => `<option value="${e.id}">${esc(e.nombre_completo)}</option>`).join("");
+    } else {
+      wrap.classList.add("hidden");
+    }
+    await buscarHistorial();
+  }
+
+  document.getElementById("btn-hist-buscar").addEventListener("click", buscarHistorial);
+
+  async function buscarHistorial() {
+    const lista = document.getElementById("hist-lista");
+    lista.innerHTML = `<p class="text-sm text-slate-500 col-span-full">Cargando historial y fotografías...</p>`;
+
+    const desde = document.getElementById("hist-desde").value;
+    const hasta = document.getElementById("hist-hasta").value;
+    const isAdmin = ["dueno", "encargado"].includes(currentPerfil.rol);
+
+    let q = sb.from("registros_asistencia").select("*")
+      .gte("fecha_local", desde).lte("fecha_local", hasta)
+      .order("fecha_hora_servidor", { ascending: false });
+
+    if (!isAdmin) {
+      q = q.eq("empleado_id", currentUser.id);
+    } else {
+      const selEmp = document.getElementById("hist-emp").value;
+      if (selEmp !== "ALL") q = q.eq("empleado_id", selEmp);
+    }
+
+    const [{ data: regs, error }, { data: perfiles }] = await Promise.all([
+      q,
+      isAdmin ? sb.from("perfiles").select("id, nombre_completo") : Promise.resolve({ data: [currentPerfil] })
+    ]);
+
+    if (error) {
+      lista.innerHTML = `<p class="text-sm text-red-600 col-span-full">Error: ${esc(error.message)}</p>`;
+      return;
+    }
+
+    if (!regs || !regs.length) {
+      lista.innerHTML = `<p class="text-sm text-slate-400 col-span-full bg-white p-6 rounded-2xl border text-center">No hay registros en este rango de fechas.</p>`;
+      return;
+    }
+
+    const nameMap = Object.fromEntries((perfiles || []).map((p) => [p.id, p.nombre_completo]));
+    const urlMap = await getSignedUrlsMap(regs.map((r) => r.foto_path));
+
+    lista.innerHTML = regs.map((r) => {
+      const nombre = nameMap[r.empleado_id] || "Usuario";
+      const hora = fmtHoraMX(r.fecha_hora_servidor);
+      const url = urlMap[r.foto_path];
+      return `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex gap-3 items-start">
+          ${url
+            ? `<img src="${url}" alt="Selfie" class="w-24 h-24 object-cover rounded-xl border shrink-0 bg-slate-100" />`
+            : `<div class="w-24 h-24 rounded-xl bg-slate-100 border flex items-center justify-center text-[10px] text-slate-400 shrink-0">Sin foto</div>`}
+          <div class="text-xs space-y-1 min-w-0 flex-1">
+            <div class="font-bold text-sm text-[#0B1C3D] truncate">${esc(nombre)}</div>
+            <div class="font-semibold text-slate-700">${esc(EVENT_LABELS[r.tipo_evento] || r.tipo_evento)}</div>
+            <div class="font-mono text-slate-600">${r.fecha_local} · <strong>${hora}</strong></div>
+            <div class="text-slate-500">${esc(r.metodo_validacion || "FOTO_QR")}${r.distancia_metros !== null ? ` (${r.distancia_metros} m)` : ""}</div>
+            ${r.foto_path ? `
+              <button data-path="${esc(r.foto_path)}" data-fname="${esc(`${nombre.replace(/\s+/g, "_")}_${r.fecha_local}_${hora.replace(/:/g, "-")}.jpg`)}"
+                class="btn-dl-selfie mt-1 inline-block text-[11px] bg-slate-100 hover:bg-slate-200 text-[#0B1C3D] border border-slate-300 px-2.5 py-1 rounded-lg font-medium">
+                Descargar foto
+              </button>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    lista.querySelectorAll(".btn-dl-selfie").forEach((b) => {
+      b.onclick = () => descargarSelfie(b.dataset.path, b.dataset.fname);
+    });
+  }
 
   // =========================================================
   // PANTALLA DE QR DINÁMICO (SUCURSAL)
@@ -860,41 +980,45 @@
         <td class="p-2 text-[10px] text-slate-500 max-w-[140px] break-words">${esc(r.dispositivo_info || "—")}</td>
         <td class="p-2 font-mono text-[10px] text-slate-600 max-w-[170px] break-all">${esc(r.hash_integridad)}</td>
         <td class="p-2" id="selfie-cell-${r.id}">
-          <span class="text-[10px] text-slate-400">Sin cargar</span>
+          <span class="text-[10px] text-slate-400">Cargando...</span>
         </td>
       </tr>
     `).join("") || `<tr><td colspan="9" class="p-4 text-center text-slate-400">Sin checadas individuales en este periodo.</td></tr>`;
+
+    if (lastDetailedRegs.length > 0 && lastDetailedRegs.length <= 60) {
+      await cargarSelfiesEnTablaDetallada();
+    }
   }
 
   async function cargarSelfiesEnTablaDetallada() {
     if (!lastDetailedRegs.length || selfiesLoadedInTable) return;
     const statusEl = document.getElementById("rep-print-status");
-    statusEl.textContent = "Descargando selfies seguras desde el servidor...";
+    statusEl.textContent = "Cargando selfies desde el servidor...";
     statusEl.classList.remove("hidden");
 
-    const paths = lastDetailedRegs.map((r) => r.foto_path).filter(Boolean);
-    if (paths.length) {
-      const { data: signedList, error } = await sb.storage.from("selfies").createSignedUrls(paths, 300);
-      if (error) {
-        statusEl.textContent = "Error al cargar selfies: " + error.message;
-        return;
+    const urlMap = await getSignedUrlsMap(lastDetailedRegs.map((r) => r.foto_path));
+    lastDetailedRegs.forEach((r) => {
+      const cell = document.getElementById(`selfie-cell-${r.id}`);
+      if (cell && urlMap[r.foto_path]) {
+        const nombre = (lastNameMap[r.empleado_id] || "Usuario").replace(/\s+/g, "_");
+        const hora = fmtHoraMX(r.fecha_hora_servidor).replace(/:/g, "-");
+        cell.innerHTML = `
+          <div class="flex flex-col items-center gap-1">
+            <img src="${urlMap[r.foto_path]}" alt="Selfie #${r.id}" class="w-16 h-16 object-cover rounded-lg border" />
+            <button data-path="${esc(r.foto_path)}" data-fname="${esc(`${nombre}_${r.fecha_local}_${hora}.jpg`)}"
+              class="no-print btn-dl-tbl text-[10px] text-[#0B1C3D] underline">Guardar</button>
+          </div>
+        `;
       }
-      const urlMap = {};
-      (signedList || []).forEach((item) => {
-        if (item.signedUrl) urlMap[item.path] = item.signedUrl;
-      });
-      lastDetailedRegs.forEach((r) => {
-        const cell = document.getElementById(`selfie-cell-${r.id}`);
-        if (cell && urlMap[r.foto_path]) {
-          cell.innerHTML = `<img src="${urlMap[r.foto_path]}" alt="Selfie #${r.id}" class="w-16 h-16 object-cover rounded-lg border" />`;
-        }
-      });
-      const imgs = Array.from(document.querySelectorAll("#rep-detallado-body img"));
-      await Promise.all(imgs.map((img) => {
-        if (img.complete) return Promise.resolve();
-        return new Promise((res) => { img.onload = res; img.onerror = res; });
-      }));
-    }
+    });
+    document.querySelectorAll(".btn-dl-tbl").forEach((b) => {
+      b.onclick = () => descargarSelfie(b.dataset.path, b.dataset.fname);
+    });
+    const imgs = Array.from(document.querySelectorAll("#rep-detallado-body img"));
+    await Promise.all(imgs.map((img) => {
+      if (img.complete) return Promise.resolve();
+      return new Promise((res) => { img.onload = res; img.onerror = res; });
+    }));
     selfiesLoadedInTable = true;
     statusEl.classList.add("hidden");
   }
@@ -914,21 +1038,28 @@
     box.innerHTML = `<p class="text-sm text-slate-500">Cargando selfies seguras...</p>`;
     document.getElementById("modal-evidencia").classList.remove("hidden");
 
-    const items = await Promise.all(origRegs.map(async (r) => {
-      const { data } = await sb.storage.from("selfies").createSignedUrl(r.foto_path, 120);
+    const urlMap = await getSignedUrlsMap(origRegs.map((r) => r.foto_path));
+    box.innerHTML = origRegs.map((r) => {
+      const url = urlMap[r.foto_path];
+      const hora = fmtHoraMX(r.fecha_hora_servidor).replace(/:/g, "-");
+      const nombre = (lastNameMap[r.empleado_id] || "Usuario").replace(/\s+/g, "_");
       return `
         <div class="border rounded-xl p-3 flex gap-3 items-center bg-slate-50">
-          ${data?.signedUrl ? `<img src="${data.signedUrl}" class="w-20 h-20 object-cover rounded-lg border" />` : `<div class="w-20 h-20 bg-slate-200 rounded-lg"></div>`}
-          <div class="text-xs space-y-1 min-w-0">
+          ${url ? `<img src="${url}" class="w-20 h-20 object-cover rounded-lg border shrink-0" />` : `<div class="w-20 h-20 bg-slate-200 rounded-lg"></div>`}
+          <div class="text-xs space-y-1 min-w-0 flex-1">
             <div class="font-bold text-sm">${esc(EVENT_LABELS[r.tipo_evento])}</div>
             <div>Servidor: <strong>${fmtFechaHoraMX(r.fecha_hora_servidor)}</strong></div>
             <div>Método: <strong>${esc(r.metodo_validacion || "FOTO_QR")}</strong> ${r.distancia_metros !== null ? `(${r.distancia_metros} m)` : ""}</div>
             <div class="text-slate-500 break-all">Hash: ${esc(r.hash_integridad)}</div>
+            ${r.foto_path ? `<button data-path="${esc(r.foto_path)}" data-fname="${esc(`${nombre}_${r.fecha_local}_${hora}.jpg`)}" class="btn-dl-mod text-[11px] bg-white border px-2 py-0.5 rounded text-[#0B1C3D] font-medium">Descargar foto</button>` : ""}
           </div>
         </div>
       `;
-    }));
-    box.innerHTML = items.join("");
+    }).join("");
+
+    box.querySelectorAll(".btn-dl-mod").forEach((b) => {
+      b.onclick = () => descargarSelfie(b.dataset.path, b.dataset.fname);
+    });
   }
 
   document.getElementById("btn-close-evidencia").addEventListener("click", () => {
