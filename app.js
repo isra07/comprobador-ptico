@@ -16,6 +16,8 @@
   let selfieStream = null;
   let pendingEvento = null;
   let pendingQrToken = null;
+  let pendingPhotoBlob = null;
+  let currentGps = null; // { lat, lng, accuracy, distancia }
   let lastReportRows = [];
   let lastDetailedRegs = [];
   let lastApprovedIncs = [];
@@ -45,6 +47,15 @@
   const fmtFechaHoraMX = (iso) => new Intl.DateTimeFormat("es-MX", {
     timeZone: "America/Mexico_City", dateStyle: "short", timeStyle: "medium"
   }).format(new Date(iso));
+
+  function calcularDistanciaMetros(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const rad = (x) => (x * Math.PI) / 180;
+    const dLat = rad(lat2 - lat1);
+    const dLon = rad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
 
   setInterval(() => {
     const now = new Date();
@@ -166,7 +177,7 @@
       .from("aceptaciones_legales")
       .select("id")
       .eq("empleado_id", currentUser.id)
-      .eq("version_documento", "v1.0-2027")
+      .eq("version_documento", "v1.1-2027")
       .maybeSingle();
 
     if (!acept) {
@@ -248,7 +259,7 @@
     const firmaBase64 = document.getElementById("sig-canvas").toDataURL("image/png");
     const { error } = await sb.from("aceptaciones_legales").insert({
       empleado_id: currentUser.id,
-      version_documento: "v1.0-2027",
+      version_documento: "v1.1-2027",
       acepto_acuerdo_checador: true,
       acepto_aviso_privacidad: true,
       firma_base64: firmaBase64,
@@ -332,58 +343,90 @@
   }
 
   // =========================================================
-  // FLUJO DE CHECADA (QR + SELFIE COMPRIMIDA)
+  // FLUJO DE CHECADA: FOTO + GPS (<= 200M) O FOTO + QR DESPUÉS
   // =========================================================
   function resetChecarUI() {
     stopCamerasAndQr();
     document.getElementById("checar-step-select").classList.remove("hidden");
-    document.getElementById("checar-step-qr").classList.add("hidden");
     document.getElementById("checar-step-selfie").classList.add("hidden");
+    document.getElementById("checar-step-qr").classList.add("hidden");
     document.getElementById("qr-error").classList.add("hidden");
     document.getElementById("checar-status").textContent = "";
+    document.getElementById("fallback-photo-ready").classList.add("hidden");
+    document.getElementById("selfie-file-input").value = "";
     pendingEvento = null;
     pendingQrToken = null;
+    pendingPhotoBlob = null;
+    currentGps = null;
   }
 
   document.querySelectorAll(".btn-evento").forEach((btn) => {
-    btn.addEventListener("click", () => startQrScan(btn.dataset.evento));
+    btn.addEventListener("click", () => startSelfieAndGpsStep(btn.dataset.evento));
   });
   document.getElementById("btn-cancel-checar-1").addEventListener("click", resetChecarUI);
   document.getElementById("btn-cancel-checar-2").addEventListener("click", resetChecarUI);
+  document.getElementById("btn-refresh-gps").addEventListener("click", refreshGpsBanner);
 
-  async function startQrScan(evento) {
-    pendingEvento = evento;
-    document.getElementById("checar-receipt").classList.add("hidden");
-    document.getElementById("checar-step-select").classList.add("hidden");
-    document.getElementById("checar-step-qr").classList.remove("hidden");
-    document.getElementById("lbl-evento-qr").textContent = EVENT_LABELS[evento];
-    const qrErr = document.getElementById("qr-error");
-    qrErr.classList.add("hidden");
+  async function refreshGpsBanner() {
+    const banner = document.getElementById("gps-status-banner");
+    banner.className = "p-2.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-700";
+    banner.textContent = "📡 Obteniendo ubicación GPS...";
 
-    try {
-      html5QrScanner = new Html5Qrcode("qr-reader");
-      await html5QrScanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
-        async (decodedText) => {
-          pendingQrToken = decodedText.trim();
-          try { await html5QrScanner.stop(); html5QrScanner.clear(); } catch {}
-          html5QrScanner = null;
-          setTimeout(startSelfieCapture, 350);
-        }
-      );
-    } catch (e) {
-      qrErr.textContent = "No se pudo abrir la cámara trasera. Revisa los permisos de cámara en tu navegador.";
-      qrErr.classList.remove("hidden");
+    if (!navigator.geolocation) {
+      banner.className = "p-2.5 rounded-xl text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200";
+      banner.textContent = "⚠️ Este dispositivo no soporta GPS. Usa el botón de escanear QR después de tomar tu foto.";
+      return null;
     }
+
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const latSuc = Number(empresaConfig?.latitud_sucursal ?? 18.9210309);
+          const lngSuc = Number(empresaConfig?.longitud_sucursal ?? -99.2262392);
+          const radioMax = Number(empresaConfig?.radio_max_metros ?? 200);
+          const dist = Math.round(calcularDistanciaMetros(pos.coords.latitude, pos.coords.longitude, latSuc, lngSuc));
+          currentGps = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 0),
+            distancia: dist
+          };
+
+          if (dist <= radioMax) {
+            banner.className = "p-2.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200";
+            banner.textContent = `📍 Ubicación validada: estás a ${dist} m de Profesionales Ópticos (máx. ${radioMax} m) ✓`;
+          } else {
+            banner.className = "p-2.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200";
+            banner.textContent = `⚠️ Estás a ${dist} m de la óptica (máximo permitido: ${radioMax} m). Acércate o usa el QR de sucursal.`;
+          }
+          resolve(currentGps);
+        },
+        () => {
+          currentGps = null;
+          banner.className = "p-2.5 rounded-xl text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200";
+          banner.textContent = "⚠️ No se pudo leer el GPS (permiso denegado o señal débil). Activa Ubicación o escanea el QR.";
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
   }
 
-  async function startSelfieCapture() {
+  async function startSelfieAndGpsStep(evento) {
+    pendingEvento = evento;
+    pendingPhotoBlob = null;
+    pendingQrToken = null;
+    document.getElementById("checar-receipt").classList.add("hidden");
+    document.getElementById("checar-step-select").classList.add("hidden");
     document.getElementById("checar-step-qr").classList.add("hidden");
     document.getElementById("checar-step-selfie").classList.remove("hidden");
     document.getElementById("selfie-fallback-box").classList.add("hidden");
-    const video = document.getElementById("selfie-video");
+    document.getElementById("lbl-evento-selfie").textContent = EVENT_LABELS[evento];
+    document.getElementById("checar-status").textContent = "";
 
+    refreshGpsBanner();
+
+    const video = document.getElementById("selfie-video");
     try {
       selfieStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 640 } },
@@ -409,33 +452,83 @@
     return new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.65));
   }
 
-  document.getElementById("btn-take-selfie").addEventListener("click", async () => {
-    const status = document.getElementById("checar-status");
+  async function captureCurrentPhotoBlob() {
+    if (pendingPhotoBlob) return pendingPhotoBlob;
     const video = document.getElementById("selfie-video");
     if (!selfieStream) {
-      status.textContent = "Usa el botón de archivo abajo si no se ve tu cámara.";
       document.getElementById("selfie-fallback-box").classList.remove("hidden");
-      return;
+      return null;
     }
-    status.textContent = "Guardando foto y registrando en servidor...";
-    const blob = await compressImageToJpegBlob(video, true);
-    await submitChecadaWithBlob(blob);
-  });
+    pendingPhotoBlob = await compressImageToJpegBlob(video, true);
+    return pendingPhotoBlob;
+  }
 
-  document.getElementById("selfie-file-input").addEventListener("change", async (e) => {
+  document.getElementById("selfie-file-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    document.getElementById("checar-status").textContent = "Procesando foto...";
     const img = new Image();
     img.onload = async () => {
-      const blob = await compressImageToJpegBlob(img, false);
-      await submitChecadaWithBlob(blob);
+      pendingPhotoBlob = await compressImageToJpegBlob(img, false);
+      document.getElementById("fallback-photo-ready").classList.remove("hidden");
     };
     img.src = URL.createObjectURL(file);
   });
 
-  async function submitChecadaWithBlob(blob) {
+  // OPCIÓN A: Registrar directo con Foto + GPS (<= 200m), sin esperar al QR
+  document.getElementById("btn-take-selfie-gps").addEventListener("click", async () => {
     const status = document.getElementById("checar-status");
+    const blob = await captureCurrentPhotoBlob();
+    if (!blob) {
+      status.textContent = "Toma primero tu fotografía usando el selector de archivo arriba.";
+      return;
+    }
+    status.textContent = "Validando GPS y registrando en el servidor...";
+    if (!currentGps) await refreshGpsBanner();
+    await submitChecadaWithBlob(blob, null);
+  });
+
+  // OPCIÓN B: Tomar Foto primero y luego escanear QR
+  document.getElementById("btn-take-selfie-then-qr").addEventListener("click", async () => {
+    const status = document.getElementById("checar-status");
+    const blob = await captureCurrentPhotoBlob();
+    if (!blob) {
+      status.textContent = "Toma primero tu fotografía usando el selector de archivo arriba.";
+      return;
+    }
+    if (selfieStream) {
+      selfieStream.getTracks().forEach((tr) => tr.stop());
+      selfieStream = null;
+    }
+    setTimeout(startQrScanAfterPhoto, 300);
+  });
+
+  async function startQrScanAfterPhoto() {
+    document.getElementById("checar-step-selfie").classList.add("hidden");
+    document.getElementById("checar-step-qr").classList.remove("hidden");
+    const qrErr = document.getElementById("qr-error");
+    qrErr.classList.add("hidden");
+
+    try {
+      html5QrScanner = new Html5Qrcode("qr-reader");
+      await html5QrScanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        async (decodedText) => {
+          pendingQrToken = decodedText.trim();
+          try { await html5QrScanner.stop(); html5QrScanner.clear(); } catch {}
+          html5QrScanner = null;
+          await submitChecadaWithBlob(pendingPhotoBlob, pendingQrToken);
+        }
+      );
+    } catch (e) {
+      qrErr.textContent = "No se pudo abrir la cámara trasera. Revisa los permisos de cámara.";
+      qrErr.classList.remove("hidden");
+    }
+  }
+
+  async function submitChecadaWithBlob(blob, qrToken) {
+    const status = document.getElementById("checar-status");
+    const qrErr = document.getElementById("qr-error");
     try {
       const filePath = `${currentUser.id}/${hoyISO()}_${Date.now()}.jpg`;
       const { error: upErr } = await sb.storage.from("selfies").upload(filePath, blob, {
@@ -444,10 +537,13 @@
       if (upErr) throw upErr;
 
       const { data, error: rpcErr } = await sb.rpc("registrar_checada", {
-        p_token_qr: pendingQrToken,
+        p_token_qr: qrToken || null,
         p_tipo_evento: pendingEvento,
         p_foto_path: filePath,
-        p_dispositivo_info: navigator.userAgent.slice(0, 120)
+        p_dispositivo_info: navigator.userAgent.slice(0, 120),
+        p_latitud: currentGps?.lat ?? null,
+        p_longitud: currentGps?.lng ?? null,
+        p_precision_gps_m: currentGps?.accuracy ?? null
       });
       if (rpcErr) throw rpcErr;
 
@@ -457,12 +553,16 @@
         <div class="font-bold">✓ Registro guardado correctamente</div>
         <div>Evento: <strong>${esc(EVENT_LABELS[data.tipo_evento])}</strong></div>
         <div>Hora oficial del servidor: <strong>${fmtFechaHoraMX(data.fecha_hora_servidor)}</strong></div>
+        <div>Validación: <strong>${esc(data.metodo_validacion)}</strong> ${data.distancia_metros !== null ? `(${data.distancia_metros} m)` : ""}</div>
         <div class="text-xs text-emerald-700 break-all">Hash integridad: ${esc(data.hash_integridad)}</div>
       `;
       rec.classList.remove("hidden");
       loadEmpleadoPanel();
     } catch (err) {
-      status.textContent = "Error: " + (err.message || err);
+      const msg = "Error: " + (err.message || err);
+      status.textContent = msg;
+      qrErr.textContent = msg;
+      qrErr.classList.remove("hidden");
     }
   }
 
@@ -483,7 +583,7 @@
         <div class="flex justify-between items-center border-b pb-2">
           <div>
             <span class="font-semibold">${esc(EVENT_LABELS[r.tipo_evento])}</span>
-            <span class="text-xs text-slate-500 block">${r.fecha_local}</span>
+            <span class="text-xs text-slate-500 block">${r.fecha_local} · ${esc(r.metodo_validacion || "FOTO_QR")}${r.distancia_metros !== null ? ` (${r.distancia_metros} m)` : ""}</span>
           </div>
           <span class="font-mono font-bold text-[#0B1C3D]">${fmtHoraMX(r.fecha_hora_servidor)}</span>
         </div>
@@ -745,7 +845,6 @@
       `;
     }).join("") || `<tr><td colspan="6" class="p-4 text-center text-slate-400">Sin datos semanales.</td></tr>`;
 
-    // Render Historial Detallado Individual
     const detBody = document.getElementById("rep-detallado-body");
     detBody.innerHTML = lastDetailedRegs.map((r) => `
       <tr class="border-b hover:bg-slate-50">
@@ -754,13 +853,17 @@
         <td class="p-2 font-mono font-bold text-[#0B1C3D]">${fmtHoraMX(r.fecha_hora_servidor)}</td>
         <td class="p-2 font-medium">${esc(nameMap[r.empleado_id] || "Usuario")}</td>
         <td class="p-2">${esc(EVENT_LABELS[r.tipo_evento] || r.tipo_evento)}</td>
-        <td class="p-2 text-[10px] text-slate-500 max-w-[160px] break-words">${esc(r.dispositivo_info || "—")}</td>
-        <td class="p-2 font-mono text-[10px] text-slate-600 max-w-[190px] break-all">${esc(r.hash_integridad)}</td>
+        <td class="p-2 text-xs">
+          <span class="font-semibold">${esc(r.metodo_validacion || "FOTO_QR")}</span>
+          ${r.distancia_metros !== null ? `<span class="block text-[10px] text-slate-500">${r.distancia_metros} m</span>` : ""}
+        </td>
+        <td class="p-2 text-[10px] text-slate-500 max-w-[140px] break-words">${esc(r.dispositivo_info || "—")}</td>
+        <td class="p-2 font-mono text-[10px] text-slate-600 max-w-[170px] break-all">${esc(r.hash_integridad)}</td>
         <td class="p-2" id="selfie-cell-${r.id}">
           <span class="text-[10px] text-slate-400">Sin cargar</span>
         </td>
       </tr>
-    `).join("") || `<tr><td colspan="8" class="p-4 text-center text-slate-400">Sin checadas individuales en este periodo.</td></tr>`;
+    `).join("") || `<tr><td colspan="9" class="p-4 text-center text-slate-400">Sin checadas individuales en este periodo.</td></tr>`;
   }
 
   async function cargarSelfiesEnTablaDetallada() {
@@ -819,6 +922,7 @@
           <div class="text-xs space-y-1 min-w-0">
             <div class="font-bold text-sm">${esc(EVENT_LABELS[r.tipo_evento])}</div>
             <div>Servidor: <strong>${fmtFechaHoraMX(r.fecha_hora_servidor)}</strong></div>
+            <div>Método: <strong>${esc(r.metodo_validacion || "FOTO_QR")}</strong> ${r.distancia_metros !== null ? `(${r.distancia_metros} m)` : ""}</div>
             <div class="text-slate-500 break-all">Hash: ${esc(r.hash_integridad)}</div>
           </div>
         </div>
@@ -849,7 +953,8 @@
     if (!lastDetailedRegs.length && !lastApprovedIncs.length) return alert("No hay checadas individuales para exportar.");
     const headers = [
       "Tipo Registro", "ID", "Fecha", "Hora Exacta Servidor", "Empleado",
-      "Evento", "Dispositivo", "Archivo Selfie", "Hash Anterior", "Hash Integridad SHA-256", "Motivo/Nota"
+      "Evento", "Metodo Validacion", "Distancia (m)", "Latitud", "Longitud",
+      "Dispositivo", "Archivo Selfie", "Hash Anterior", "Hash Integridad SHA-256", "Motivo/Nota"
     ];
     const regLines = lastDetailedRegs.map((r) => [
       "CHECADA_ORIGINAL",
@@ -858,6 +963,10 @@
       fmtHoraMX(r.fecha_hora_servidor),
       lastNameMap[r.empleado_id] || "Usuario",
       EVENT_LABELS[r.tipo_evento] || r.tipo_evento,
+      r.metodo_validacion || "FOTO_QR",
+      r.distancia_metros ?? "",
+      r.latitud ?? "",
+      r.longitud ?? "",
       r.dispositivo_info || "",
       r.foto_path || "",
       r.hash_anterior || "",
@@ -871,10 +980,8 @@
       i.hora_manual || "",
       lastNameMap[i.empleado_id] || "Usuario",
       i.evento_corregido ? (EVENT_LABELS[i.evento_corregido] || i.evento_corregido) : i.tipo,
-      "Autorizacion Administrativa",
-      "",
-      "",
-      "",
+      "Autorizacion Administrativa", "", "", "",
+      "Panel Admin", "", "", "",
       `${i.tipo}: ${i.motivo}`
     ]);
     const allLines = [headers].concat(regLines, incLines).map((row) =>
@@ -1040,7 +1147,7 @@
   });
 
   // =========================================================
-  // CONFIGURACIÓN EMPRESA (SOLO DUEÑO)
+  // CONFIGURACIÓN EMPRESA Y UBICACIÓN GPS (SOLO DUEÑO)
   // =========================================================
   function loadConfigPanel() {
     if (!empresaConfig) return;
@@ -1051,7 +1158,26 @@
     document.getElementById("cfg-sab-ini").value = empresaConfig.horario_sab_inicio.slice(0, 5);
     document.getElementById("cfg-sab-fin").value = empresaConfig.horario_sab_fin.slice(0, 5);
     document.getElementById("cfg-comida-cuenta").checked = empresaConfig.comida_cuenta_en_jornada;
+    document.getElementById("cfg-lat").value = empresaConfig.latitud_sucursal ?? 18.9210309;
+    document.getElementById("cfg-lng").value = empresaConfig.longitud_sucursal ?? -99.2262392;
+    document.getElementById("cfg-radio").value = empresaConfig.radio_max_metros ?? 200;
+    document.getElementById("cfg-permitir-gps").checked = empresaConfig.permitir_solo_foto_gps ?? true;
   }
+
+  document.getElementById("btn-usar-mi-ubicacion").addEventListener("click", () => {
+    const msg = document.getElementById("cfg-msg");
+    if (!navigator.geolocation) return alert("Tu dispositivo no soporta GPS.");
+    msg.textContent = "Leyendo GPS actual...";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        document.getElementById("cfg-lat").value = pos.coords.latitude.toFixed(7);
+        document.getElementById("cfg-lng").value = pos.coords.longitude.toFixed(7);
+        msg.textContent = "Ubicación leída ✓ (presiona Guardar Configuración)";
+      },
+      () => { msg.textContent = "No se pudo leer el GPS. Revisa los permisos."; },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  });
 
   document.getElementById("form-config").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1063,6 +1189,10 @@
       horario_sab_inicio: document.getElementById("cfg-sab-ini").value,
       horario_sab_fin: document.getElementById("cfg-sab-fin").value,
       comida_cuenta_en_jornada: document.getElementById("cfg-comida-cuenta").checked,
+      latitud_sucursal: Number(document.getElementById("cfg-lat").value),
+      longitud_sucursal: Number(document.getElementById("cfg-lng").value),
+      radio_max_metros: Number(document.getElementById("cfg-radio").value),
+      permitir_solo_foto_gps: document.getElementById("cfg-permitir-gps").checked,
       actualizado_en: new Date().toISOString()
     };
     const { data, error } = await sb.from("configuracion_empresa").update(payload).eq("id", 1).select().single();
