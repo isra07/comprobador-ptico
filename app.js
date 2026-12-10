@@ -12,12 +12,14 @@
   let empresaConfig = null;
   let qrInterval = null;
   let qrCountdownTimer = null;
+  let reminderTimer = null;
   let html5QrScanner = null;
   let selfieStream = null;
   let pendingEvento = null;
   let pendingQrToken = null;
   let pendingPhotoBlob = null;
   let currentGps = null;
+  let todayRegsCache = [];
   let lastReportRows = [];
   let lastDetailedRegs = [];
   let lastApprovedIncs = [];
@@ -54,6 +56,17 @@
     timeZone: "America/Mexico_City", dateStyle: "short", timeStyle: "medium"
   }).format(new Date(iso));
 
+  function getNowMXParts() {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Mexico_City", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false
+    }).formatToParts(new Date());
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    const dowMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const h = Number(map.hour === "24" ? 0 : map.hour);
+    const m = Number(map.minute);
+    return { dow: dowMap[map.weekday] ?? new Date().getDay(), mins: h * 60 + m };
+  }
+
   function calcularDistanciaMetros(lat1, lon1, lat2, lon2) {
     const R = 6371000;
     const rad = (x) => (x * Math.PI) / 180;
@@ -61,6 +74,25 @@
     const dLon = rad(lon2 - lon1);
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
     return R * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  function playGentleChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      [523.25, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.16);
+        osc.stop(ctx.currentTime + i * 0.16 + 0.14);
+      });
+    } catch {}
   }
 
   async function getSignedUrlsMap(paths) {
@@ -99,7 +131,7 @@
   }, 1000);
 
   // =========================================================
-  // INICIO Y SESIÓN
+  // INICIO, SESIÓN Y CAMBIO DE PIN
   // =========================================================
   async function init() {
     const { data: { session } } = await sb.auth.getSession();
@@ -113,6 +145,7 @@
 
   function showLogin() {
     stopCamerasAndQr();
+    if (reminderTimer) { clearInterval(reminderTimer); reminderTimer = null; }
     document.getElementById("app-header").classList.add("hidden");
     document.getElementById("app-content").classList.add("hidden");
     document.getElementById("view-legal").classList.add("hidden");
@@ -180,6 +213,34 @@
     currentUser = null;
     currentPerfil = null;
     showLogin();
+  });
+
+  document.getElementById("btn-change-pin").addEventListener("click", () => {
+    document.getElementById("pin-msg").textContent = "";
+    document.getElementById("form-change-pin").reset();
+    document.getElementById("modal-change-pin").classList.remove("hidden");
+  });
+  document.getElementById("btn-close-pin").addEventListener("click", () => {
+    document.getElementById("modal-change-pin").classList.add("hidden");
+  });
+  document.getElementById("form-change-pin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const p1 = document.getElementById("pin-new-1").value;
+    const p2 = document.getElementById("pin-new-2").value;
+    const msg = document.getElementById("pin-msg");
+    if (p1 !== p2) {
+      msg.textContent = "Los PIN no coinciden.";
+      msg.className = "text-xs text-red-600";
+      return;
+    }
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) {
+      msg.textContent = "Error: " + error.message;
+      msg.className = "text-xs text-red-600";
+      return;
+    }
+    msg.textContent = "✓ PIN actualizado correctamente.";
+    msg.className = "text-xs text-emerald-700 font-semibold";
   });
 
   async function loadUserWorkspace() {
@@ -304,6 +365,124 @@
   });
 
   // =========================================================
+  // RECORDATORIOS Y NOTIFICACIONES DE ENTRADA/SALIDA
+  // =========================================================
+  function timeStrToMinutes(tStr) {
+    if (!tStr) return null;
+    const [h, m] = tStr.split(":").map(Number);
+    return h * 60 + m;
+  }
+
+  function evaluateReminders() {
+    if (!empresaConfig) return;
+    const { dow, mins } = getNowMXParts();
+    const banner = document.getElementById("reminder-banner");
+    const textEl = document.getElementById("reminder-text");
+    if (!banner || dow === 0) {
+      if (banner) banner.classList.add("hidden");
+      return;
+    }
+
+    const iniStr = (dow === 6 ? empresaConfig.horario_sab_inicio : empresaConfig.horario_lv_inicio).slice(0, 5);
+    const finStr = (dow === 6 ? empresaConfig.horario_sab_fin : empresaConfig.horario_lv_fin).slice(0, 5);
+    const ini = timeStrToMinutes(iniStr);
+    const fin = timeStrToMinutes(finStr);
+
+    const hasEnt = todayRegsCache.some((r) => r.tipo_evento === "ENTRADA_JORNADA");
+    const hasSal = todayRegsCache.some((r) => r.tipo_evento === "SALIDA_JORNADA");
+
+    let msg = null;
+    let key = null;
+
+    if (!hasEnt && mins >= ini - 15 && mins <= ini + 30) {
+      msg = `⏰ Es hora de tu Entrada (${iniStr}). Recuerda registrar tu asistencia.`;
+      key = `${hoyISO()}_ENT`;
+    } else if (hasEnt && !hasSal && mins >= fin - 15 && mins <= fin + 60) {
+      msg = `⏰ Se acerca o es tu hora de Salida (${finStr}). No olvides registrar tu salida final.`;
+      key = `${hoyISO()}_SAL`;
+    }
+
+    if (msg) {
+      textEl.textContent = msg;
+      banner.classList.remove("hidden");
+      if (key && !sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        playGentleChime();
+        if ("Notification" in window && Notification.permission === "granted") {
+          new Notification("Profesionales Ópticos — Checador", { body: msg });
+        }
+      }
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("btn-enable-notif").addEventListener("click", async () => {
+    const st = document.getElementById("notif-status");
+    if (!("Notification" in window)) {
+      st.textContent = "Este navegador no soporta notificaciones web (usa las Alarmas de Celular).";
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === "granted") {
+      st.textContent = "✓ Avisos activados mientras la app esté abierta.";
+      new Notification("Profesionales Ópticos", { body: "Avisos de entrada y salida activados ✓" });
+    } else {
+      st.textContent = "Permiso denegado. Usa el botón de Alarmas L-S en tu celular.";
+    }
+  });
+
+  document.getElementById("btn-download-ics").addEventListener("click", () => {
+    const lvIni = (empresaConfig?.horario_lv_inicio || "09:30").slice(0, 5).replace(":", "") + "00";
+    const lvFin = (empresaConfig?.horario_lv_fin || "18:30").slice(0, 5).replace(":", "") + "00";
+    const sabIni = (empresaConfig?.horario_sab_inicio || "10:00").slice(0, 5).replace(":", "") + "00";
+    const sabFin = (empresaConfig?.horario_sab_fin || "14:00").slice(0, 5).replace(":", "") + "00";
+
+    const nextDateForDow = (targetDow) => {
+      const d = new Date();
+      const diff = (targetDow - d.getDay() + 7) % 7;
+      d.setDate(d.getDate() + diff);
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(d).replace(/-/g, "");
+    };
+    const nextMon = nextDateForDow(1);
+    const nextSat = nextDateForDow(6);
+
+    const makeEvent = (uid, summary, dtDate, hhmmss, rrule) => [
+      "BEGIN:VEVENT",
+      `UID:${uid}@profesionalesopticos.mx`,
+      `SUMMARY:${summary}`,
+      "DESCRIPTION:Recuerda checar tu asistencia en Checador Profesionales Opticos.",
+      `DTSTART;TZID=America/Mexico_City:${dtDate}T${hhmmss}`,
+      "DURATION:PT5M",
+      `RRULE:${rrule}`,
+      "BEGIN:VALARM",
+      "TRIGGER:-PT5M",
+      "ACTION:DISPLAY",
+      `DESCRIPTION:${summary} en 5 minutos`,
+      "END:VALARM",
+      "END:VEVENT"
+    ].join("\r\n");
+
+    const ics = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Profesionales Opticos//Checador LFT 2027//ES",
+      makeEvent("ent-lv", "Checar Entrada — Profesionales Opticos", nextMon, lvIni, "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
+      makeEvent("sal-lv", "Checar Salida — Profesionales Opticos", nextMon, lvFin, "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"),
+      makeEvent("ent-sab", "Checar Entrada Sabado — Profesionales Opticos", nextSat, sabIni, "FREQ=WEEKLY;BYDAY=SA"),
+      makeEvent("sal-sab", "Checar Salida Sabado — Profesionales Opticos", nextSat, sabFin, "FREQ=WEEKLY;BYDAY=SA"),
+      "END:VCALENDAR"
+    ].join("\r\n");
+
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "Alarmas_Checador_Profesionales_Opticos.ics";
+    a.click();
+    document.getElementById("notif-status").textContent = "✓ Archivo descargado: ábrelo para guardar las 4 alarmas semanales en tu celular.";
+  });
+
+  // =========================================================
   // NAVEGACIÓN POR ROLES
   // =========================================================
   function buildNavigation() {
@@ -338,6 +517,8 @@
       nav.appendChild(btn);
     });
 
+    if (reminderTimer) clearInterval(reminderTimer);
+    reminderTimer = setInterval(evaluateReminders, 30000);
     switchTab("tab-checar");
   }
 
@@ -394,7 +575,13 @@
   }
 
   document.querySelectorAll(".btn-evento").forEach((btn) => {
-    btn.addEventListener("click", () => startSelfieAndGpsStep(btn.dataset.evento));
+    btn.addEventListener("click", () => {
+      const ev = btn.dataset.evento;
+      if (todayRegsCache.some((r) => r.tipo_evento === ev)) {
+        if (!confirm(`Ya registraste "${EVENT_LABELS[ev]}" hoy. ¿Seguro que quieres hacer otro registro de este tipo?`)) return;
+      }
+      startSelfieAndGpsStep(ev);
+    });
   });
   document.getElementById("btn-cancel-checar-1").addEventListener("click", resetChecarUI);
   document.getElementById("btn-cancel-checar-2").addEventListener("click", resetChecarUI);
@@ -604,7 +791,43 @@
       .select("*")
       .eq("empleado_id", currentUser.id)
       .order("fecha_hora_servidor", { ascending: false })
-      .limit(12);
+      .limit(15);
+
+    const hoy = hoyISO();
+    todayRegsCache = (regs || []).filter((r) => r.fecha_local === hoy);
+
+    const hasEnt = todayRegsCache.some((r) => r.tipo_evento === "ENTRADA_JORNADA");
+    const hasSCom = todayRegsCache.some((r) => r.tipo_evento === "SALIDA_COMIDA");
+    const hasRCom = todayRegsCache.some((r) => r.tipo_evento === "REGRESO_COMIDA");
+    const hasSal = todayRegsCache.some((r) => r.tipo_evento === "SALIDA_JORNADA");
+    const { dow } = getNowMXParts();
+
+    let sugerido = null;
+    if (!hasEnt) sugerido = "ENTRADA_JORNADA";
+    else if (dow !== 6 && !hasSCom && !hasSal) sugerido = "SALIDA_COMIDA";
+    else if (hasSCom && !hasRCom && !hasSal) sugerido = "REGRESO_COMIDA";
+    else if (!hasSal) sugerido = "SALIDA_JORNADA";
+
+    const statusBox = document.getElementById("emp-today-status");
+    const resumenHoy = todayRegsCache.length
+      ? todayRegsCache.slice().reverse().map((r) => `${EVENT_LABELS[r.tipo_evento]} (${fmtHoraMX(r.fecha_hora_servidor).slice(0, 5)})`).join(" · ")
+      : "Aún no tienes registros hoy.";
+    statusBox.innerHTML = `<strong>Hoy (${hoy}):</strong> ${esc(resumenHoy)} ${sugerido ? `<span class="block mt-1 text-[#0B1C3D] font-semibold">👉 Siguiente paso sugerido: ${EVENT_LABELS[sugerido]}</span>` : `<span class="block mt-1 text-emerald-700 font-semibold">✓ Jornada de hoy completada</span>`}`;
+
+    document.querySelectorAll(".btn-evento").forEach((b) => {
+      const oldBadge = b.querySelector(".sug-badge");
+      if (oldBadge) oldBadge.remove();
+      b.classList.remove("ring-4", "ring-[#0B1C3D]");
+      if (b.dataset.evento === sugerido) {
+        b.classList.add("ring-4", "ring-[#0B1C3D]");
+        const sp = document.createElement("span");
+        sp.className = "sug-badge absolute -top-2 right-2 bg-[#0B1C3D] text-white text-[10px] px-2 py-0.5 rounded-full shadow";
+        sp.textContent = "Siguiente";
+        b.appendChild(sp);
+      }
+    });
+
+    evaluateReminders();
 
     const list = document.getElementById("emp-recent-list");
     if (!regs || !regs.length) {
@@ -660,7 +883,7 @@
   });
 
   // =========================================================
-  // NUEVA PESTAÑA: HISTORIAL VISIBLE CON SELFIES Y DESCARGA
+  // HISTORIAL VISIBLE + TABLERO EN VIVO DE HOY
   // =========================================================
   async function initHistorialTab() {
     if (!document.getElementById("hist-desde").value) {
@@ -669,13 +892,48 @@
     }
     const isAdmin = ["dueno", "encargado"].includes(currentPerfil.rol);
     const wrap = document.getElementById("hist-emp-wrap");
+    const liveCard = document.getElementById("today-live-card");
+
     if (isAdmin) {
       wrap.classList.remove("hidden");
-      const { data: emps } = await sb.from("perfiles").select("id, nombre_completo").order("nombre_completo");
+      liveCard.classList.remove("hidden");
+      const hoy = hoyISO();
+      document.getElementById("today-live-date").textContent = hoy;
+
+      const [{ data: emps }, { data: todayAll }] = await Promise.all([
+        sb.from("perfiles").select("id, nombre_completo, puesto, activo").eq("activo", true).order("nombre_completo"),
+        sb.from("registros_asistencia").select("*").eq("fecha_local", hoy).order("fecha_hora_servidor")
+      ]);
+
       document.getElementById("hist-emp").innerHTML = `<option value="ALL">Todos</option>` +
         (emps || []).map((e) => `<option value="${e.id}">${esc(e.nombre_completo)}</option>`).join("");
+
+      const board = document.getElementById("today-live-board");
+      board.innerHTML = (emps || []).map((emp) => {
+        const my = (todayAll || []).filter((r) => r.empleado_id === emp.id);
+        const ent = my.find((r) => r.tipo_evento === "ENTRADA_JORNADA");
+        const sCom = my.filter((r) => r.tipo_evento === "SALIDA_COMIDA").pop();
+        const rCom = my.filter((r) => r.tipo_evento === "REGRESO_COMIDA").pop();
+        const sal = my.filter((r) => r.tipo_evento === "SALIDA_JORNADA").pop();
+
+        let badge = `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-semibold">Sin entrada</span>`;
+        if (sal) badge = `<span class="bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full font-semibold">Salió ${fmtHoraMX(sal.fecha_hora_servidor).slice(0, 5)}</span>`;
+        else if (sCom && !rCom) badge = `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-semibold">En comida (${fmtHoraMX(sCom.fecha_hora_servidor).slice(0, 5)})</span>`;
+        else if (ent) badge = `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-semibold">En turno (${fmtHoraMX(ent.fecha_hora_servidor).slice(0, 5)})</span>`;
+
+        return `
+          <div class="border rounded-xl p-2.5 flex justify-between items-center gap-2 bg-slate-50">
+            <div class="min-w-0">
+              <div class="font-bold text-[#0B1C3D] truncate">${esc(emp.nombre_completo)}</div>
+              <div class="text-[11px] text-slate-500">${esc(emp.puesto || "")}</div>
+            </div>
+            <div class="shrink-0">${badge}</div>
+          </div>
+        `;
+      }).join("");
     } else {
       wrap.classList.add("hidden");
+      liveCard.classList.add("hidden");
     }
     await buscarHistorial();
   }
@@ -808,12 +1066,6 @@
   }
 
   document.getElementById("btn-generar-reporte").addEventListener("click", generarReporte);
-
-  function timeStrToMinutes(tStr) {
-    if (!tStr) return null;
-    const [h, m] = tStr.split(":").map(Number);
-    return h * 60 + m;
-  }
 
   function getWeekMonday(dateStr) {
     const d = new Date(dateStr + "T12:00:00");
@@ -953,6 +1205,8 @@
     semBody.innerHTML = Object.values(semanal).map((s) => {
       const ord = Math.min(s.horas, maxSemanal);
       const ext = Math.max(0, s.horas - maxSemanal);
+      const pct = Math.min(100, Math.round((s.horas / maxSemanal) * 100));
+      const barColor = ext > 0 ? "bg-rose-600" : pct >= 90 ? "bg-amber-500" : "bg-emerald-600";
       return `
         <tr class="border-b">
           <td class="p-2 font-mono">Sem. ${s.semana}</td>
@@ -960,7 +1214,12 @@
           <td class="p-2">${s.dias}</td>
           <td class="p-2 font-semibold text-emerald-700">${ord.toFixed(2)} h</td>
           <td class="p-2 font-semibold ${ext > 0 ? "text-rose-600" : "text-slate-500"}">${ext.toFixed(2)} h</td>
-          <td class="p-2 font-bold">${s.horas.toFixed(2)} h</td>
+          <td class="p-2">
+            <div class="font-bold">${s.horas.toFixed(2)} / ${maxSemanal} h</div>
+            <div class="w-28 bg-slate-200 rounded-full h-1.5 mt-1 overflow-hidden">
+              <div class="${barColor} h-1.5" style="width:${pct}%"></div>
+            </div>
+          </td>
         </tr>
       `;
     }).join("") || `<tr><td colspan="6" class="p-4 text-center text-slate-400">Sin datos semanales.</td></tr>`;
