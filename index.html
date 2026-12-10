@@ -97,7 +97,7 @@
     </div>
   </main>
 
-  <!-- Acuerdo LFT + Aviso de Privacidad (incluye Selfie y GPS puntual) -->
+  <!-- Acuerdo LFT + Aviso de Privacidad -->
   <section id="view-legal" class="hidden max-w-2xl mx-auto px-4 py-6">
     <div class="bg-white rounded-2xl shadow-lg border border-slate-200 p-6 space-y-4">
       <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3">
@@ -160,7 +160,6 @@
           </div>
         </div>
 
-        <!-- Selección de evento -->
         <div id="checar-step-select" class="grid grid-cols-2 gap-3">
           <button data-evento="ENTRADA_JORNADA" class="btn-evento p-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm text-sm sm:text-base">
             1. Entrada Jornada
@@ -176,7 +175,6 @@
           </button>
         </div>
 
-        <!-- PASO 1: SELFIE + GPS -->
         <div id="checar-step-selfie" class="hidden space-y-4">
           <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
             <span class="text-sm font-semibold text-[#0B1C3D]">Evento: <span id="lbl-evento-selfie"></span></span>
@@ -211,7 +209,6 @@
           </div>
         </div>
 
-        <!-- PASO 2 (OPCIONAL): ESCANEAR QR CON LA FOTO YA TOMADA -->
         <div id="checar-step-qr" class="hidden space-y-4">
           <div class="flex items-center justify-between bg-slate-100 p-3 rounded-xl">
             <span class="text-sm font-semibold text-[#0B1C3D]">Foto lista ✓ — Escanea el QR de la óptica</span>
@@ -275,6 +272,39 @@
         </form>
         <div id="emp-inc-list" class="space-y-2 text-xs pt-2 border-t"></div>
       </div>
+    </section>
+
+    <!-- NUEVA PESTAÑA: HISTORIAL VISIBLE CON SELFIES -->
+    <section id="tab-historial" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <div>
+          <h2 class="text-lg font-bold text-[#0B1C3D]">Historial de Checadas y Fotografías</h2>
+          <p class="text-xs text-slate-500">Consulta las entradas, salidas y selfies guardadas (puedes descargar cada foto si la necesitas).</p>
+        </div>
+        <div class="grid sm:grid-cols-4 gap-3 text-sm">
+          <div>
+            <label class="block text-xs font-medium mb-1">Desde</label>
+            <input type="date" id="hist-desde" class="w-full border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Hasta</label>
+            <input type="date" id="hist-hasta" class="w-full border rounded-lg p-2" />
+          </div>
+          <div id="hist-emp-wrap" class="hidden">
+            <label class="block text-xs font-medium mb-1">Empleado</label>
+            <select id="hist-emp" class="w-full border rounded-lg p-2">
+              <option value="ALL">Todos</option>
+            </select>
+          </div>
+          <div class="flex items-end">
+            <button id="btn-hist-buscar" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white py-2 rounded-lg font-semibold">
+              Ver Historial
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="hist-lista" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
     <!-- PESTAÑA: PANTALLA QR DE SUCURSAL -->
@@ -396,7 +426,7 @@
         <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
           <h3 class="font-bold text-base text-[#0B1C3D]">Historial Detallado de Checadas Individuales (Auditoría Completa)</h3>
           <button id="btn-cargar-selfies-tabla" class="no-print text-xs bg-slate-100 hover:bg-slate-200 text-[#0B1C3D] border border-slate-300 px-3 py-1.5 rounded-lg font-medium">
-            Mostrar Selfies en Tabla
+            Cargar Selfies
           </button>
         </div>
         <table class="w-full text-left text-xs border-collapse">
