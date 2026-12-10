@@ -36,8 +36,11 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
+        <button id="btn-change-pin" class="bg-white/10 hover:bg-white/20 text-xs px-2.5 py-1.5 rounded-lg font-medium border border-white/20">
+          Cambiar PIN
+        </button>
         <button id="btn-logout" class="bg-white/10 hover:bg-white/20 text-xs px-3 py-1.5 rounded-lg font-medium border border-white/20">
-          Cerrar sesión
+          Salir
         </button>
       </div>
     </div>
@@ -45,6 +48,24 @@
       <div class="max-w-6xl mx-auto flex gap-1 py-1.5 text-xs sm:text-sm whitespace-nowrap" id="nav-buttons"></div>
     </nav>
   </header>
+
+  <!-- Modal cambiar PIN -->
+  <div id="modal-change-pin" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h4 class="font-bold text-[#0B1C3D]">Cambiar mi PIN / Contraseña</h4>
+        <button id="btn-close-pin" class="text-xs bg-slate-200 px-2.5 py-1 rounded-lg">Cerrar</button>
+      </div>
+      <form id="form-change-pin" class="space-y-3 text-sm">
+        <input type="password" id="pin-new-1" required minlength="6" placeholder="Nuevo PIN o contraseña (mín. 6 dígitos)" class="w-full border rounded-lg p-2.5" />
+        <input type="password" id="pin-new-2" required minlength="6" placeholder="Repite el nuevo PIN" class="w-full border rounded-lg p-2.5" />
+        <p id="pin-msg" class="text-xs"></p>
+        <button type="submit" class="w-full bg-[#0B1C3D] hover:bg-[#142c5c] text-white font-semibold py-2.5 rounded-xl">
+          Actualizar PIN
+        </button>
+      </form>
+    </div>
+  </div>
 
   <div id="config-warning" class="hidden max-w-xl mx-auto mt-8 p-5 bg-amber-50 border border-amber-300 rounded-xl text-amber-900">
     <h2 class="font-bold text-lg mb-1">Falta conectar Supabase</h2>
@@ -148,11 +169,15 @@
 
     <!-- PESTAÑA: CHECAR -->
     <section id="tab-checar" class="tab-panel hidden space-y-6">
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-        <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+      <div id="reminder-banner" class="hidden p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+        <span id="reminder-text" class="text-sm font-bold"></span>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <div class="flex flex-wrap justify-between items-center gap-2">
           <div>
             <h2 class="text-lg font-bold text-[#0B1C3D]">Registrar Asistencia</h2>
-            <p class="text-xs text-slate-500">Toma tu selfie dentro de 200 m de la óptica (puedes registrar directo con GPS o escanear el QR después).</p>
+            <p class="text-xs text-slate-500">Toma tu selfie dentro de 200 m de la óptica (directo con GPS o con QR después).</p>
           </div>
           <div class="text-right">
             <div id="live-clock-emp" class="text-xl font-mono font-bold text-[#0B1C3D]">--:--:--</div>
@@ -160,19 +185,31 @@
           </div>
         </div>
 
+        <div id="emp-today-status" class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700"></div>
+
         <div id="checar-step-select" class="grid grid-cols-2 gap-3">
-          <button data-evento="ENTRADA_JORNADA" class="btn-evento p-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm text-sm sm:text-base">
+          <button data-evento="ENTRADA_JORNADA" class="btn-evento relative p-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm text-sm sm:text-base">
             1. Entrada Jornada
           </button>
-          <button data-evento="SALIDA_COMIDA" class="btn-evento p-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-sm text-sm sm:text-base">
+          <button data-evento="SALIDA_COMIDA" class="btn-evento relative p-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-sm text-sm sm:text-base">
             2. Salida a Comer
           </button>
-          <button data-evento="REGRESO_COMIDA" class="btn-evento p-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold shadow-sm text-sm sm:text-base">
+          <button data-evento="REGRESO_COMIDA" class="btn-evento relative p-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold shadow-sm text-sm sm:text-base">
             3. Regreso Comida
           </button>
-          <button data-evento="SALIDA_JORNADA" class="btn-evento p-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-sm text-sm sm:text-base">
+          <button data-evento="SALIDA_JORNADA" class="btn-evento relative p-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-sm text-sm sm:text-base">
             4. Salida Final
           </button>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+          <button id="btn-download-ics" class="text-xs bg-slate-100 hover:bg-slate-200 text-[#0B1C3D] border border-slate-300 px-3 py-1.5 rounded-lg font-medium">
+            ⏰ Programar Alarmas L-S en mi Celular
+          </button>
+          <button id="btn-enable-notif" class="text-xs bg-slate-100 hover:bg-slate-200 text-[#0B1C3D] border border-slate-300 px-3 py-1.5 rounded-lg font-medium">
+            🔔 Activar Avisos en Navegador
+          </button>
+          <span id="notif-status" class="text-xs text-slate-500 self-center"></span>
         </div>
 
         <div id="checar-step-selfie" class="hidden space-y-4">
@@ -274,8 +311,16 @@
       </div>
     </section>
 
-    <!-- NUEVA PESTAÑA: HISTORIAL VISIBLE CON SELFIES -->
+    <!-- PESTAÑA: HISTORIAL VISIBLE + TABLERO EN VIVO -->
     <section id="tab-historial" class="tab-panel hidden space-y-6">
+      <div id="today-live-card" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+        <div class="flex justify-between items-center">
+          <h3 class="font-bold text-base text-[#0B1C3D]">Hoy en Profesionales Ópticos (En Vivo)</h3>
+          <span id="today-live-date" class="text-xs text-slate-500 font-mono"></span>
+        </div>
+        <div id="today-live-board" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs"></div>
+      </div>
+
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
         <div>
           <h2 class="text-lg font-bold text-[#0B1C3D]">Historial de Checadas y Fotografías</h2>
@@ -395,7 +440,7 @@
               <th class="p-2">Días trabajados</th>
               <th class="p-2">Horas Ordinarias</th>
               <th class="p-2">Horas Excedentes / Extra</th>
-              <th class="p-2">Total Computado</th>
+              <th class="p-2">Total Computado / Avance</th>
             </tr>
           </thead>
           <tbody id="rep-semanal-body"></tbody>
